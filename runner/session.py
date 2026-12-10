@@ -305,10 +305,10 @@ def preopen_leverage_check(mt5, request):
     except Exception:
         acct_lev = None
     if live is not None:
-        src = "exness"
+        src = "server-only"
         used = min([x for x in (live, acct_lev) if x]) if acct_lev else live
     else:
-        src = "mt5-fallback"
+        src = "fallback"
         table = _bot_table_leverage(pair)
         cands = [x for x in (acct_lev, table) if x]
         used = min(cands) if cands else None
@@ -321,7 +321,7 @@ def preopen_leverage_check(mt5, request):
                  "required": round(required, 1), "status": status, "pair": pair,
                  "order_margin": round(margin, 2) if margin is not None else None,
                  "gate_at": stamp()})
-    say("PRE-OPEN LEVERAGE %s %s lot=%s exness=%s mt5=%s used=%s required=%s src=%s ts=%s" % (
+    say("PRE-OPEN LEVERAGE %s %s lot=%s server=%s mt5=%s used=%s required=%s src=%s ts=%s" % (
         status, pair, vol,
         ("%.1f" % live) if live is not None else "None",
         ("%.1f" % acct_lev) if acct_lev else "None",
