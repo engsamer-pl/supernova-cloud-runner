@@ -46,6 +46,7 @@ SESSION_ID = os.environ.get("GITHUB_RUN_ID") or str(int(time.time()))
 APPROVAL_REQUIRED = os.environ.get("APPROVAL_REQUIRED", "true").lower() != "false"
 MAGIC = 2886
 _BOT = {"name": None, "md5": None, "bytes": None}
+_LEV = {"leverage": None, "source": None, "at": None, "last_good_at": None, "fails": 0}
 
 
 def utc():
@@ -73,6 +74,7 @@ def status_snapshot(mt5, extra=None):
         "state": "running",
         "equity_day": getattr(sys.modules.get("supernova82"), "EQUITY_DAY", None),
         "bot": dict(_BOT),
+        "leverage_check": dict(_LEV),
     }
     try:
         ai = mt5.account_info()
@@ -186,8 +188,63 @@ def foreign_activity(mt5):
     return (len(foreign) > 0), [{"ticket": p.ticket, "symbol": p.symbol, "magic": p.magic} for p in foreign]
 
 
+def refresh_leverage(mt5):
+    """Read the live account leverage every cycle. On failure keep the last good value and say so."""
+    try:
+        ai = mt5.account_info()
+        _err = "account_info returned None"
+    except Exception as e:
+        ai, _err = None, "account_info raised %s" % e
+    if ai is not None:
+        try:
+            lev = int(getattr(ai, "leverage", 0) or 0)
+        except Exception:
+            lev = 0
+        if lev > 0:
+            _LEV.update({"leverage": lev, "source": "live", "at": stamp(), "last_good_at": stamp(),
+                         "fails": 0,
+                         "margin_used": round(float(getattr(ai, "margin", 0) or 0), 2),
+                         "margin_free": round(float(getattr(ai, "margin_free", 0) or 0), 2),
+                         "equity": round(float(getattr(ai, "equity", 0) or 0), 2)})
+            return lev, "live"
+        _err = "leverage unreadable"
+    _LEV["fails"] = int(_LEV.get("fails") or 0) + 1
+    _LEV["source"] = "fallback"
+    _LEV["at"] = stamp()
+    if _LEV["fails"] == 1 or _LEV["fails"] % 20 == 0:
+        say("LEVERAGE SOURCE fallback reason=%s fails=%d using=%s last_good=%s" % (
+            _err, _LEV["fails"], _LEV.get("leverage"), _LEV.get("last_good_at")))
+    return _LEV.get("leverage"), "fallback"
+
+
+def leverage_for_order(mt5, request):
+    """Fresh read for this order; on failure fall back, never block because a read failed."""
+    lev, source = refresh_leverage(mt5)
+    sym = request.get("symbol")
+    try:
+        vol = float(request.get("volume") or 0)
+    except Exception:
+        vol = 0.0
+    price = request.get("price")
+    if not price:
+        try:
+            t = mt5.symbol_info_tick(sym)
+            price = (t.ask if t and t.ask else (t.bid if t else None))
+        except Exception:
+            price = None
+    margin = None
+    try:
+        margin = mt5.order_calc_margin(request.get("type"), sym, vol, price)
+    except Exception as e:
+        say("LEVERAGE ORDER margin error %s" % e)
+    _LEV["order_margin"] = round(float(margin), 2) if margin is not None else None
+    _LEV["order_symbol"] = sym
+    _LEV["order_volume"] = vol
+    return lev, source, margin
+
+
 def install_trade_gate(mt5):
-    """Every order passes through here. The first order of a session needs an approval row."""
+    """Every order passes through here: approval for the first trade, then a live leverage read."""
     real_send = mt5.order_send
     state = {"approved": not APPROVAL_REQUIRED}
 
@@ -201,6 +258,12 @@ def install_trade_gate(mt5):
                 say("TRADE_BLOCKED first trade of session %s has no approval; request=%s" % (
                     SESSION_ID, {k: request.get(k) for k in ("symbol", "type", "volume")}))
                 return None
+        lev, lev_src, lev_margin = leverage_for_order(mt5, request)
+        say("GATE LEVERAGE %s vol=%s source=%s leverage=%s order_margin=%s free=%s used=%s at %s" % (
+            request.get("symbol"), request.get("volume"), lev_src, lev,
+            ("%.2f" % lev_margin) if lev_margin is not None else "None",
+            _LEV.get("margin_free"), _LEV.get("margin_used"), _LEV.get("at")))
+
         res = real_send(request)
         try:
             say("TRADE_SENT %s retcode=%s" % (request.get("symbol"), getattr(res, "retcode", "?")))
@@ -240,6 +303,8 @@ class Clock:
             self._last_beat = now
             try:
                 heartbeat()
+                if self._mt5 is not None:
+                    refresh_leverage(self._mt5)
                 write_status(self._mt5, {"session_started_at": self._started_at})
             except Exception:
                 pass
