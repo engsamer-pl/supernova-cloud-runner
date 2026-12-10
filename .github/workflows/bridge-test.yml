@@ -1,0 +1,80 @@
+name: bridge-test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/bridge-test.yml"
+jobs:
+  exness-build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install python deps
+        run: python -m pip install --upgrade pip MetaTrader5
+      - name: Install Exness build and attach
+        shell: pwsh
+        run: |
+          $url = "https://download.terminal.free/cdn/web/exness.technologies.ltd/mt5/exness5setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\ex.exe"
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\ex.exe" -ArgumentList "/auto" -PassThru -Wait
+          "EXNESS_INSTALL_EXIT $($p.ExitCode)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Start-Sleep -Seconds 10
+          $exe = (Get-ChildItem "C:\Program Files" -Recurse -Filter terminal64.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          "EXNESS_EXE $exe" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Attach (no credentials)
+        shell: pwsh
+        run: |
+          @'
+          import os, time, MetaTrader5 as mt5
+          p = os.environ["MT5_PATH"]
+          t0 = time.time()
+          ok = mt5.initialize(p, timeout=120000)
+          print("EXNESS_ATTACH ok=%s err=%s after=%.0fs" % (ok, mt5.last_error(), time.time()-t0), flush=True)
+          if ok:
+              ti = mt5.terminal_info()
+              print("EXNESS_TERMINAL", ti.company, ti.name, ti.build, flush=True)
+              mt5.shutdown()
+          '@ | Out-File -Encoding utf8 attach.py
+          python attach.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+  metaquotes-build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install python deps
+        run: python -m pip install --upgrade pip MetaTrader5
+      - name: Install MetaQuotes build and attach
+        shell: pwsh
+        run: |
+          $url = "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\mq.exe"
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\mq.exe" -ArgumentList "/auto" -PassThru -Wait
+          "MQ_INSTALL_EXIT $($p.ExitCode)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Start-Sleep -Seconds 10
+          $exe = (Get-ChildItem "C:\Program Files" -Recurse -Filter terminal64.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          "MQ_EXE $exe" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Attach (no credentials)
+        shell: pwsh
+        run: |
+          @'
+          import os, time, MetaTrader5 as mt5
+          p = os.environ["MT5_PATH"]
+          t0 = time.time()
+          ok = mt5.initialize(p, timeout=120000)
+          print("MQ_ATTACH ok=%s err=%s after=%.0fs" % (ok, mt5.last_error(), time.time()-t0), flush=True)
+          if ok:
+              ti = mt5.terminal_info()
+              print("MQ_TERMINAL", ti.company, ti.name, ti.build, flush=True)
+              mt5.shutdown()
+          '@ | Out-File -Encoding utf8 attach.py
+          python attach.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
