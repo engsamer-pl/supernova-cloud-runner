@@ -73,6 +73,8 @@ jobs:
           if not ok:
               raise SystemExit(0)
           ai = mt5.account_info(); ti = mt5.terminal_info()
+          OUT["account"] = {"login": ai.login, "server": ai.server, "leverage": ai.leverage, "currency": ai.currency,
+                            "equity": ai.equity, "margin_free": ai.margin_free, "margin": ai.margin, "balance": ai.balance}
           print("EX2_ACCOUNT trade_mode=%s margin_mode=%s leverage=%s" % (ai.trade_mode, ai.margin_mode, ai.leverage), flush=True)
           print("EX2_TERMINAL trade_allowed=%s connected=%s" % (ti.trade_allowed, ti.connected), flush=True)
           names = [s.name for s in (mt5.symbols_get() or [])]
@@ -147,6 +149,8 @@ jobs:
   leverage-read:
     runs-on: windows-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -172,13 +176,28 @@ jobs:
           EX_SERVER: ${{ secrets.EX_SERVER }}
         run: |
           @'
-          import os, time, json, MetaTrader5 as mt5
-          p = os.environ["MT5_PATH"]
+          import os, time, json, glob, subprocess, MetaTrader5 as mt5
+          OUT = {"mt5_path": os.environ.get("MT5_PATH", ""), "rows": [], "missing": [], "attach": None}
+          p = os.environ.get("MT5_PATH", "")
+          if not p or not os.path.exists(p):
+              cands = glob.glob(r"C:\\Program Files\\**\\terminal64.exe", recursive=True) + glob.glob(r"C:\\Program Files (x86)\\**\\terminal64.exe", recursive=True)
+              OUT["path_candidates"] = cands
+              p = cands[0] if cands else ""
+          print("LEV_PATH", p, flush=True)
+          OUT["mt5_path_used"] = p
+          print("LEV_PROCS", [x for x in (subprocess.run(["tasklist"], capture_output=True, text=True).stdout or "").splitlines() if "terminal" in x.lower()][:5], flush=True)
           t0 = time.time()
-          ok = mt5.initialize(p, login=int(os.environ["EX_LOGIN"]), password=os.environ["EX_PASSWORD"],
-                              server=os.environ["EX_SERVER"], timeout=180000)
-          print("LEV_ATTACH ok=%s err=%s after=%.0fs" % (ok, mt5.last_error(), time.time()-t0), flush=True)
+          ok = False
+          for attempt in range(3):
+              ok = mt5.initialize(p, login=int(os.environ["EX_LOGIN"]), password=os.environ["EX_PASSWORD"],
+                                  server=os.environ["EX_SERVER"], timeout=180000)
+              print("LEV_ATTACH attempt=%d ok=%s err=%s after=%.0fs" % (attempt, ok, mt5.last_error(), time.time()-t0), flush=True)
+              if ok:
+                  break
+              time.sleep(20)
+          OUT["attach"] = {"ok": bool(ok), "error": str(mt5.last_error()), "seconds": round(time.time()-t0)}
           if not ok:
+              open(os.path.join(os.environ["GITHUB_WORKSPACE"], "state", "lev_probe.json"), "w", encoding="utf-8").write(json.dumps(OUT, indent=1, default=str))
               raise SystemExit(0)
           ai = mt5.account_info(); ti = mt5.terminal_info()
           print("LEV_ACCOUNT login=%s server=%s company=%s currency=%s leverage=%s balance=%s equity=%s margin=%s margin_free=%s margin_level=%s margin_mode=%s trade_mode=%s" % (
@@ -202,6 +221,7 @@ jobs:
               sym = resolve(w)
               if not sym:
                   print("LEV_MISSING %s reason=not-on-server" % w, flush=True)
+                  OUT["missing"].append(w)
                   continue
               mt5.symbol_select(sym, True)
               time.sleep(1)
@@ -234,8 +254,19 @@ jobs:
                   row["calc_margin_err_%s" % lot] = str(mt5.last_error()) if not m else ""
               if mi > 0:
                   row["leverage_from_margin_initial"] = round(1.0 / mi, 1) if mi < 1 else round(contract / mi, 1)
+              OUT["rows"].append(row)
               print("LEV_ROW " + json.dumps(row, default=str), flush=True)
           print("LEV_DONE", flush=True)
+          open(os.path.join(os.environ["GITHUB_WORKSPACE"], "state", "lev_probe.json"), "w", encoding="utf-8").write(
+              json.dumps(OUT, indent=1, default=str))
           mt5.shutdown()
           '@ | Out-File -Encoding utf8 levprobe.py
           python levprobe.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Publish instrument specs (no account data)
+        shell: pwsh
+        run: |
+          git config user.email bot@local
+          git config user.name bot
+          git add state/lev_probe.json
+          git commit -m "lev probe: instrument margin specs" || exit 0
+          git push
