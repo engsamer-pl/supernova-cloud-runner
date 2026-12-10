@@ -570,6 +570,36 @@ def apply_symbol_suffix(mt5, bot):
         say("SYMBOL MAP applied to bot.PAIRS")
 
 
+def wait_quotes(mt5, bot, timeout=120):
+    """Select every pair and wait for live quotes, so the bot's leverage gate sees real prices."""
+    names = sorted(set([x for x in getattr(bot, "PAIRS", [])] +
+                       [x for x in getattr(bot, "BURST_PAIRS", [])]))
+    for n in names:
+        try:
+            mt5.symbol_select(n, True)
+        except Exception:
+            pass
+    t0 = time.time()
+    ready = []
+    while time.time() - t0 < timeout:
+        ready = []
+        for n in names:
+            try:
+                t = mt5.symbol_info_tick(n)
+                if t and (t.ask or t.bid):
+                    ready.append(n)
+            except Exception:
+                pass
+        if len(ready) == len(names):
+            break
+        time.sleep(3)
+    say("QUOTES READY %d/%d after %.0fs" % (len(ready), len(names), time.time() - t0))
+    missing = [n for n in names if n not in ready]
+    if missing:
+        say("QUOTES MISSING %s" % missing[:8])
+    return len(ready)
+
+
 def login_mt5():
     import MetaTrader5 as mt5
     path = os.environ.get("MT5_PATH") or None
@@ -691,6 +721,7 @@ def main():
         os.path.exists(STATE_MAIN), os.path.exists(STATE_BAK), os.path.exists(BURST_STATE)))
 
     apply_symbol_suffix(mt5, bot)
+    wait_quotes(mt5, bot)
 
     _GATE["bot"] = bot
     _BOT["name"] = getattr(bot, "BOT_NAME", None)
