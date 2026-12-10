@@ -1,4 +1,4 @@
-"""Cloud session runner for SuperNova82.
+"""Cloud session runner for the newest SuperNova*.py in the private repo.
 
 One session = one GitHub Actions job (GitHub caps a job at 6 hours). The bot's own
 loop runs unchanged. This wrapper only:
@@ -38,9 +38,10 @@ PASSWORD = os.environ["MT5_PASSWORD"]
 SERVER = os.environ["MT5_SERVER"]
 
 os.makedirs(STATE_DIR, exist_ok=True)
-STATE_MAIN = os.path.join(STATE_DIR, "SuperNova82_state.json")
+_BOTVER = (re.search(r"SuperNova(\d+)", os.path.basename(BOT_PATH)) or [None, "82"])[1]
+STATE_MAIN = os.path.join(STATE_DIR, "SuperNova%s_state.json" % _BOTVER)
 STATE_BAK = STATE_MAIN + ".bak"
-BURST_STATE = os.path.join(STATE_DIR, "SuperNova82_burst.json")
+BURST_STATE = os.path.join(STATE_DIR, "SuperNova%s_burst.json" % _BOTVER)
 RUNTIME = os.path.join(STATE_DIR, "runtime.json")
 LAST_END = os.path.join(STATE_DIR, "last_session_end.txt")
 GAPS = os.path.join(STATE_DIR, "gaps.csv")
@@ -609,35 +610,43 @@ def main():
     except Exception as e:
         say("BOT_MD5 FAILED %s" % e)
 
-    spec = importlib.util.spec_from_file_location("supernova82", BOT_PATH)
+    spec = importlib.util.spec_from_file_location("supernova_bot", BOT_PATH)
     bot = importlib.util.module_from_spec(spec)
-    sys.modules["supernova82"] = bot
+    sys.modules["supernova_bot"] = bot
     spec.loader.exec_module(bot)
 
     # keep the bot's own files inside the repo's state folder
+    def _newest_other(kind):
+        best = None
+        for n in os.listdir(STATE_DIR):
+            m = re.match(r"SuperNova(\d+)_%s\.json$" % kind, n)
+            if m and m.group(1) != _BOTVER:
+                best = (int(m.group(1)), os.path.join(STATE_DIR, n))
+        return best[1] if best else None
+
     if not os.path.exists(STATE_MAIN):
-        _legacy = os.path.join(STATE_DIR, "SuperNova80_state.json")
-        if os.path.exists(_legacy):
+        _legacy = _newest_other("state")
+        if _legacy:
             try:
                 import shutil
                 shutil.copyfile(_legacy, STATE_MAIN)
-                say("STATE MIGRATED from SuperNova80_state.json (%d bytes)" % os.path.getsize(STATE_MAIN))
+                say("STATE MIGRATED from %s (%d bytes)" % (os.path.basename(_legacy), os.path.getsize(STATE_MAIN)))
             except Exception as e:
                 say("STATE MIGRATION FAILED %s" % e)
     if not os.path.exists(BURST_STATE):
-        _legacyb = os.path.join(STATE_DIR, "SuperNova80_burst.json")
-        if os.path.exists(_legacyb):
+        _legacyb = _newest_other("burst")
+        if _legacyb:
             try:
                 import shutil
                 shutil.copyfile(_legacyb, BURST_STATE)
-                say("BURST STATE MIGRATED from SuperNova80_burst.json")
+                say("BURST STATE MIGRATED from %s" % os.path.basename(_legacyb))
             except Exception as e:
                 say("BURST STATE MIGRATION FAILED %s" % e)
 
     bot.STATE_FILE = STATE_MAIN
     bot.STATE_BAK = STATE_BAK
     bot.BURST_STATE_FILE = BURST_STATE
-    bot.LOG_FILE = os.path.join(STATE_DIR, "SuperNova82_log.txt")
+    bot.LOG_FILE = os.path.join(STATE_DIR, "SuperNova%s_log.txt" % _BOTVER)
 
     runtime = read_json(RUNTIME, {})
     if not runtime:
