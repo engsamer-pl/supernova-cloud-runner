@@ -288,9 +288,70 @@ def measure_gap(start):
         return None
 
 
+def launch_terminal_with_algo(path):
+    """Start the terminal with Algo Trading enabled, so order_send is not refused."""
+    if not path or os.name != "nt":
+        return None
+    import subprocess
+    tmp = os.environ.get("RUNNER_TEMP") or os.environ.get("TEMP") or "/tmp"
+    ini = os.path.join(tmp, "sn_start.ini")
+    try:
+        with open(ini, "w", encoding="utf-8") as f:
+            f.write("[Common]\nLogin=%d\nPassword=%s\nServer=%s\n[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=1\n"
+                    % (LOGIN, PASSWORD, SERVER))
+        exe = os.path.join(path, "terminal64.exe")
+        subprocess.Popen([exe, "/config:" + ini], close_fds=True)
+        say("TERMINAL LAUNCHED with algo trading config")
+        time.sleep(25)
+    except Exception as e:
+        say("TERMINAL LAUNCH FAILED %s" % e)
+    finally:
+        try:
+            os.remove(ini)
+        except Exception:
+            pass
+    return ini
+
+
+def apply_symbol_suffix(mt5, bot):
+    """Exness accounts name symbols EURUSDm / XAUUSDm. Map the bot pairs to the real names."""
+    try:
+        names = [x.name for x in (mt5.symbols_get() or [])]
+    except Exception as e:
+        say("SYMBOL MAP skipped (%s)" % e)
+        return
+    if not names:
+        say("SYMBOL MAP skipped (no symbols)")
+        return
+    mapping = {}
+    for pair in list(getattr(bot, "PAIRS", [])):
+        if pair in names:
+            mapping[pair] = pair
+            continue
+        hits = [n for n in names if n.upper().startswith(pair.upper()) and len(n) - len(pair) <= 2]
+        if hits:
+            mapping[pair] = sorted(hits, key=len)[0]
+    changed = {k: v for k, v in mapping.items() if k != v}
+    say("SYMBOL MAP %d/%d pairs resolved, %d need a suffix" % (len(mapping), len(getattr(bot, "PAIRS", [])), len(changed)))
+    if changed:
+        say("SYMBOL SUFFIX SAMPLE %s" % list(changed.items())[:5])
+    missing = [p for p in getattr(bot, "PAIRS", []) if p not in mapping]
+    if missing:
+        say("SYMBOL MISSING %s" % missing)
+    if os.environ.get("SYMBOL_SUFFIX_MAP", "true").lower() == "true" and changed:
+        bot.PAIRS = [mapping.get(p, p) for p in bot.PAIRS]
+        if hasattr(bot, "BURST_PAIRS"):
+            try:
+                bot.BURST_PAIRS = [mapping.get(p, p) for p in bot.BURST_PAIRS]
+            except Exception:
+                pass
+        say("SYMBOL MAP applied to bot.PAIRS")
+
+
 def login_mt5():
     import MetaTrader5 as mt5
     path = os.environ.get("MT5_PATH") or None
+    launch_terminal_with_algo(path)
     for attempt in range(1, 9):
         ok = mt5.initialize(path, login=LOGIN, password=PASSWORD, server=SERVER, timeout=30000) if path else \
             mt5.initialize(login=LOGIN, password=PASSWORD, server=SERVER, timeout=30000)
@@ -301,6 +362,11 @@ def login_mt5():
                 if info is not None:
                     say("MT5 CONNECTED login=%s server=%s balance=%.2f equity=%.2f currency=%s" % (
                         info.login, info.server, info.balance, info.equity, info.currency))
+                    try:
+                        ti = mt5.terminal_info()
+                        say("MT5 ALGO_TRADING trade_allowed=%s connected=%s" % (ti.trade_allowed, ti.connected))
+                    except Exception as e:
+                        say("MT5 terminal_info failed %s" % e)
                     return mt5, info
                 time.sleep(2)
         time.sleep(15)
@@ -359,6 +425,8 @@ def main():
         bot.EQUITY_DAY, len(bot.FAILED_OPEN), len(bot.LAST_ANALYSIS)))
     say("STATE FILES present: state=%s bak=%s burst=%s" % (
         os.path.exists(STATE_MAIN), os.path.exists(STATE_BAK), os.path.exists(BURST_STATE)))
+
+    apply_symbol_suffix(mt5, bot)
 
     bot.time = Clock(time, deadline, mt5, stamp(started))
     exit_reason = "unknown"
