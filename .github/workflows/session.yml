@@ -85,7 +85,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install python deps
-        run: python -m pip install --upgrade pip MetaTrader5
+        run: python -m pip install --upgrade pip MetaTrader5 tzdata
 
       - name: Run trading session
         env:
