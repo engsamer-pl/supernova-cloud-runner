@@ -299,7 +299,7 @@ def launch_terminal_with_algo(path):
         with open(ini, "w", encoding="utf-8") as f:
             f.write("[Common]\nLogin=%d\nPassword=%s\nServer=%s\n[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=1\n"
                     % (LOGIN, PASSWORD, SERVER))
-        exe = os.path.join(path, "terminal64.exe")
+        exe = path if path.lower().endswith("terminal64.exe") else os.path.join(path, "terminal64.exe")
         subprocess.Popen([exe, "/config:" + ini], close_fds=True)
         say("TERMINAL LAUNCHED with algo trading config")
         time.sleep(25)

@@ -123,7 +123,8 @@ jobs:
           with open(ini, "w", encoding="utf-8") as f:
               f.write("[Common]\nLogin=%s\nPassword=%s\nServer=%s\n[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=1\n"
                       % (os.environ["MT5_LOGIN"], os.environ["MT5_PASSWORD"], os.environ["MT5_SERVER"]))
-          subprocess.Popen([os.path.join(p, "terminal64.exe"), "/config:" + ini], close_fds=True)
+          exe = p if p.lower().endswith("terminal64.exe") else os.path.join(p, "terminal64.exe")
+          subprocess.Popen([exe, "/config:" + ini], close_fds=True)
           print("ALGO_INI launched", flush=True)
           time.sleep(30)
           try:
