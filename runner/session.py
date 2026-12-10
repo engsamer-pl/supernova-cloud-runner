@@ -87,7 +87,16 @@ def write_json(path, data):
         json.dump(data, f)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except Exception as e:
+        say("WRITE_JSON replace failed (%s); writing in place" % e)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
 
 
 def measure_gap(start):
@@ -146,6 +155,10 @@ def main():
     bot.LOG_FILE = os.path.join(ROOT, "bot_stdout.log")
 
     runtime = read_json(RUNTIME, {})
+    if not runtime:
+        runtime = read_json(RUNTIME + ".tmp", {})
+        if runtime:
+            say("RUNTIME recovered from .tmp")
     ed = runtime.get("equity_day") or {}
     bot.EQUITY_DAY = {"start": ed.get("start"), "tripped": bool(ed.get("tripped"))}
     bot.FAILED_OPEN = set(tuple(x) for x in runtime.get("failed_open", []))
