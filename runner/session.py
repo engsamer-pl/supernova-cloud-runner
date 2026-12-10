@@ -855,7 +855,9 @@ def main():
         os.path.exists(STATE_MAIN), os.path.exists(STATE_BAK), os.path.exists(BURST_STATE)))
 
     apply_symbol_suffix(mt5, bot)
+    _t_q = time.time()
     _qr, _qn = wait_quotes(mt5, bot)
+    _q_s = time.time() - _t_q
 
     _GATE["bot"] = bot
     _BOT["name"] = getattr(bot, "BOT_NAME", None)
@@ -863,9 +865,10 @@ def main():
     key = [
         "BOT_NAME %s" % _BOT["name"],
         "BOT_MD5 %s" % _BOT["md5"],
-        "QUOTES_READY %d/%d" % (_qr, _qn),
+        "QUOTES_READY %d/%d after %.0fs" % (_qr, _qn, _q_s),
         "CAIRO_DST %s" % _cairo_src(bot),
         res_line(),
+        "SETUP_SECONDS %.0f" % (time.time() - started.timestamp()),
         "MODE read_only=%s approval_required=%s" % (READ_ONLY, os.environ.get("APPROVAL_REQUIRED", "true")),
         "ACCOUNT login=%s server=%s currency=%s balance=%.2f equity=%.2f leverage=%s" % (
             info.login, info.server, info.currency, info.balance, info.equity, info.leverage),
