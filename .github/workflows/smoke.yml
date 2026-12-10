@@ -14,8 +14,10 @@ jobs:
         id: cache-mt5
         uses: actions/cache@v4
         with:
-          path: C:\Program Files\MetaTrader 5
-          key: exness-mt5-v1
+          path: |
+            C:\Program Files\MetaTrader 5 EXNESS
+            C:\Program Files\MetaTrader 5
+          key: exness-mt5-v2
 
       - name: Install Exness MetaTrader 5 (official build)
         if: steps.cache-mt5.outputs.cache-hit != 'true'
@@ -47,7 +49,9 @@ jobs:
           if (-not $exe) { throw "terminal64.exe not found after install" }
           "TERMINAL_EXE $exe" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "TERMINAL_VERSION $((Get-Item $exe).VersionInfo.FileVersion)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           $dir = Split-Path $exe -Parent
+          "TERMINAL_FILES $((Get-ChildItem $dir -Recurse -File).Count)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           "--- install dir (first 25) ---"
           Get-ChildItem $dir | Select-Object -First 25 -Expand Name
           foreach ($n in @("servers.dat","config")) {
