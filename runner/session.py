@@ -14,6 +14,8 @@ import importlib.util
 import json
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sys
 import time
 import re
 import traceback
@@ -774,6 +776,19 @@ def main():
             write_status(None, {"state": "blocked", "reason": "MT5 could not log in", "failed_at": stamp(utc())})
         except Exception as ee:
             say("FAILED STATUS PUSH failed %s" % ee)
+        try:
+            import alert as _alert
+            _txt = _alert.alert_text(
+                _BOT.get("name") or "SuperNova", _BOT.get("md5") or "-",
+                os.environ.get("ACCOUNT_LABEL") or os.environ.get("SUPERNOVA_ACCOUNT") or "unknown",
+                4, stamp(utc()))
+            _st = _alert.alert_once_per_cairo_day(
+                _txt, os.environ.get("NTFY_TOPIC", ""),
+                os.path.join(STATE_DIR, "alert_last_day.txt"),
+                dry=os.environ.get("ALERT_DRY_RUN") == "1")
+            say("CONNECT ALERT %s" % _st)
+        except Exception as ae:
+            say("CONNECT ALERT failed %s" % ae)
         raise
     deadline = time.time() + MAX_MIN * 60
 

@@ -1,0 +1,27 @@
+name: alert-test
+on:
+  workflow_dispatch:
+
+jobs:
+  alert-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render the connection-failure alert (dry run, no send)
+        env:
+          ACCOUNT_LABEL: ${{ vars.SUPERNOVA_ACCOUNT }}
+        run: |
+          python3 - <<'PY'
+          import os, sys, datetime
+          sys.path.insert(0, "runner")
+          import alert
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          txt = alert.alert_text("SuperNova89", "5de560a69c929b978033a974baea3f12",
+                                 os.environ.get("ACCOUNT_LABEL") or "real", 4, now)
+          print("---- BEGIN EXACT BODY ----")
+          print(txt)
+          print("---- END EXACT BODY ----")
+          alert.send_alert(txt, "", dry=True)
+          print("CAIRO_DAY", alert.cairo_day())
+          PY

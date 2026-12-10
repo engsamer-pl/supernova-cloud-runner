@@ -105,6 +105,8 @@ jobs:
           STATE_DIR: ${{ vars.SUPERNOVA_ACCOUNT == 'real' && 'state-real' || 'state' }}
           READ_ONLY: ${{ vars.SUPERNOVA_READ_ONLY || 'true' }}
           DASH_PUSH: ${{ secrets.DASH_PUSH }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ACCOUNT_LABEL: ${{ vars.SUPERNOVA_ACCOUNT }}
           SESSION_MAX_MIN: '345'
         run: python runner/session.py
 
