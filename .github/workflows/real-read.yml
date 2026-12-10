@@ -106,7 +106,7 @@ jobs:
               body = json.dumps({"mode": "read-only", "source": "real-account-probe", "leverage_check": {"status": "READONLY"},
                                  "probe": out, "received_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}).encode()
               req = urllib.request.Request(dp[0].rstrip("/") + "/ingest", data=body,
-                                           headers={"Content-Type": "application/json", "x-ingest-key": dp[1]})
+                                           headers={"Content-Type": "application/json", "x-key": dp[1]})
               try:
                   print("REAL_PUSH", urllib.request.urlopen(req, timeout=30).status, flush=True)
               except Exception as e:
