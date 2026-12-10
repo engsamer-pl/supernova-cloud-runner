@@ -87,7 +87,7 @@ def status_snapshot(mt5, extra=None):
         "session_id": SESSION_ID,
         "updated_at": stamp(),
         "state": "running",
-        "equity_day": getattr(sys.modules.get("supernova82"), "EQUITY_DAY", None),
+        "equity_day": getattr(sys.modules.get("supernova_bot"), "EQUITY_DAY", None),
         "bot": dict(_BOT),
         "leverage_check": dict(_LEV),
     }
@@ -105,6 +105,22 @@ def status_snapshot(mt5, extra=None):
              "sl": p.sl, "tp": p.tp,
              "profit": round(p.profit, 2), "magic": p.magic} for p in pos]
         snap["open_count"] = len(pos)
+        try:
+            import datetime as _dt
+            _now = _dt.datetime.now(_dt.timezone.utc)
+            _start = _now.replace(hour=0, minute=0, second=0, microsecond=0)
+            _deals = mt5.history_deals_get(_start, _now) or []
+            _closed = [d for d in _deals if getattr(d, "entry", None) == 1]
+            _pnl = [round(float(d.profit) + float(getattr(d, "commission", 0.0)) + float(getattr(d, "swap", 0.0)), 2) for d in _closed]
+            snap["deals_today"] = {
+                "count": len(_closed),
+                "profit": round(sum(_pnl), 2) if _pnl else 0.0,
+                "best": max(_pnl) if _pnl else None,
+                "worst": min(_pnl) if _pnl else None,
+                "since_utc": _start.isoformat(),
+            }
+        except Exception as e:
+            snap["deals_today_error"] = str(e)
     except Exception as e:
         snap["account_error"] = str(e)
     try:

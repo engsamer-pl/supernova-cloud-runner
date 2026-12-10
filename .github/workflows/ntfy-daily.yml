@@ -1,0 +1,62 @@
+name: ntfy-daily
+on:
+  schedule:
+    - cron: '59 21 * * *'
+  workflow_dispatch:
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Build and send the daily summary
+        env:
+          DASH_PUSH: ${{ secrets.DASH_PUSH }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, datetime
+          dash = os.environ["DASH_PUSH"].split()
+          topic = os.environ["NTFY_TOPIC"].strip()
+          base, key = dash[0].rstrip("/"), dash[1]
+          req = urllib.request.Request(base + "/api/summary", headers={"x-key": key})
+          try:
+              s = json.load(urllib.request.urlopen(req, timeout=45))
+          except Exception as e:
+              s = {"error": str(e)}
+
+          def fmt(v, d=2):
+              if v is None: return "—"
+              try: return f"{float(v):,.{d}f}"
+              except Exception: return str(v)
+
+          now = datetime.datetime.utcnow() + datetime.timedelta(hours=2)
+          day = now.strftime("%d/%m")
+          a = s.get("account") or {}
+          dt = s.get("deals_today") or {}
+          bot = s.get("bot") or {}
+          ctl = s.get("control") or {}
+          lines = [f"ملخص {day}"]
+          if s.get("error"):
+              lines.append(f"تعذر جلب البيانات: {s['error'][:80]}")
+          else:
+              lines.append(f"الرصيد {fmt(a.get('balance'))} {a.get('currency') or ''} · الإيكويتي {fmt(a.get('equity'))}".strip())
+              lines.append(f"صفقات مفتوحة {s.get('open_count') if s.get('open_count') is not None else '—'} · عائم {fmt(s.get('floating'))}")
+              if dt.get("count") is not None:
+                  lines.append(f"صفقات النهاردة {dt.get('count')} · صافي {fmt(dt.get('profit'))}")
+                  if dt.get("best") is not None:
+                      lines.append(f"أكبر ربح {fmt(dt.get('best'))} · أكبر خسارة {fmt(dt.get('worst'))}")
+              else:
+                  lines.append("صفقات النهاردة —")
+              st = "شغالة" if s.get("live") else "متوقفة"
+              lines.append(f"الجلسة {st} · آخر نبضة {(s.get('last_beat') or '—')[11:16]} UTC")
+              if bot.get("name"):
+                  lines.append(f"البوت {bot.get('name')} · {str(bot.get('md5'))[:10]}")
+              if ctl.get("desired") == "stop" and ctl.get("close_positions"):
+                  lines.append("⚠️ آخر أمر: إيقاف كامل مع إغلاق الصفقات")
+          body = "\n".join(lines)
+          print(body)
+          data = body.encode("utf-8")
+          r = urllib.request.Request("https://ntfy.sh/" + topic, data=data,
+                                     headers={"Title": "ملخص يومي", "Priority": "default", "Tags": "bar_chart"})
+          print("NTFY", urllib.request.urlopen(r, timeout=30).status)
+          PY
