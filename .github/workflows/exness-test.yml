@@ -73,8 +73,6 @@ jobs:
           if not ok:
               raise SystemExit(0)
           ai = mt5.account_info(); ti = mt5.terminal_info()
-          OUT["account"] = {"login": ai.login, "server": ai.server, "leverage": ai.leverage, "currency": ai.currency,
-                            "equity": ai.equity, "margin_free": ai.margin_free, "margin": ai.margin, "balance": ai.balance}
           print("EX2_ACCOUNT trade_mode=%s margin_mode=%s leverage=%s" % (ai.trade_mode, ai.margin_mode, ai.leverage), flush=True)
           print("EX2_TERMINAL trade_allowed=%s connected=%s" % (ti.trade_allowed, ti.connected), flush=True)
           names = [s.name for s in (mt5.symbols_get() or [])]
@@ -203,10 +201,16 @@ jobs:
           print("LEV_ACCOUNT login=%s server=%s company=%s currency=%s leverage=%s balance=%s equity=%s margin=%s margin_free=%s margin_level=%s margin_mode=%s trade_mode=%s" % (
               ai.login, ai.server, ai.company, ai.currency, ai.leverage, ai.balance, ai.equity,
               ai.margin, ai.margin_free, ai.margin_level, ai.margin_mode, ai.trade_mode), flush=True)
+          OUT["account"] = {"login": ai.login, "server": ai.server, "leverage": ai.leverage, "currency": ai.currency,
+                            "equity": ai.equity, "balance": ai.balance, "margin": ai.margin,
+                            "margin_free": ai.margin_free, "margin_level": ai.margin_level,
+                            "margin_mode": ai.margin_mode, "trade_mode": ai.trade_mode,
+                            "trade_allowed": ti.trade_allowed, "connected": ti.connected}
           print("LEV_TERMINAL trade_allowed=%s connected=%s" % (ti.trade_allowed, ti.connected), flush=True)
           names = sorted([s.name for s in (mt5.symbols_get() or [])])
           print("LEV_SYMBOL_COUNT", len(names), flush=True)
           hits = [n for n in names if any(k in n.upper() for k in ("OIL", "BRENT", "WTI", "XTI", "XBR", "XAU", "XAG", "GOLD"))]
+          OUT["commodity_names"] = hits
           print("LEV_COMMODITY_NAMES", hits, flush=True)
           wanted = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XTIUSD", "USOIL", "UKOIL", "XBRUSD"]
           def resolve(w):
@@ -224,10 +228,21 @@ jobs:
                   OUT["missing"].append(w)
                   continue
               mt5.symbol_select(sym, True)
-              time.sleep(1)
+              time.sleep(2)
               si = mt5.symbol_info(sym); tk = mt5.symbol_info_tick(sym)
+              for _w in range(10):
+                  if tk is not None and (tk.bid or tk.ask):
+                      break
+                  time.sleep(3)
+                  mt5.symbol_select(sym, True)
+                  tk = mt5.symbol_info_tick(sym)
               if si is None or tk is None:
+                  OUT.setdefault("failures", []).append({"symbol": sym, "reason": "no symbol_info/tick", "err": str(mt5.last_error())})
                   print("LEV_FAIL %s reason=no symbol_info/tick err=%s" % (sym, mt5.last_error()), flush=True)
+                  continue
+              if not (tk.bid or tk.ask):
+                  OUT.setdefault("failures", []).append({"symbol": sym, "reason": "no tick", "contract": float(si.trade_contract_size)})
+                  print("LEV_NOTICK %s contract=%s" % (sym, si.trade_contract_size), flush=True)
                   continue
               ask = tk.ask or tk.bid
               contract = float(si.trade_contract_size)
