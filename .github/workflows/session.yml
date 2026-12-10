@@ -67,10 +67,11 @@ jobs:
           $kh = Join-Path $env:RUNNER_TEMP "known_hosts"
           $env:GIT_SSH_COMMAND = "ssh -i `"$kf`" -o StrictHostKeyChecking=no -o UserKnownHostsFile=`"$kh`""
           git clone --depth 1 git@github.com:engsamer-pl/supernova-bot.git (Join-Path $env:RUNNER_TEMP "botsrc")
-          Copy-Item (Join-Path $env:RUNNER_TEMP "botsrc\SuperNova80.py") "runner\SuperNova80.py" -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP "botsrc\SuperNova82.py") "runner\SuperNova82.py" -Force
           Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP "botsrc")
           Remove-Item -Force $kf
-          Write-Host "BOT_FETCHED bytes=$((Get-Item 'runner\SuperNova80.py').Length)"
+          Write-Host "BOT_FETCHED bytes=$((Get-Item 'runner\SuperNova82.py').Length)"
+          Write-Host "BOT_MD5 $((Get-FileHash 'runner\SuperNova82.py' -Algorithm MD5).Hash.ToLower())"
 
       - uses: actions/setup-python@v5
         with:
@@ -92,7 +93,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          Remove-Item "runner\SuperNova80.py" -Force -ErrorAction SilentlyContinue
+          Remove-Item "runner\SuperNova82.py" -Force -ErrorAction SilentlyContinue
           Remove-Item "bot_stdout.log","session_stdout.log" -Force -ErrorAction SilentlyContinue
           Get-ChildItem (Join-Path $env:RUNNER_TEMP "") -Filter "*botkey*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
           Write-Host "bot code removed"

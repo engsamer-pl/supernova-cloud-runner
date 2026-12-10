@@ -1,4 +1,4 @@
-"""Cloud session runner for SuperNova80.
+"""Cloud session runner for SuperNova82.
 
 One session = one GitHub Actions job (GitHub caps a job at 6 hours). The bot's own
 loop runs unchanged. This wrapper only:
@@ -19,16 +19,16 @@ import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE_DIR = os.path.join(ROOT, os.environ.get("STATE_DIR", "state"))
-BOT_PATH = os.path.join(ROOT, "runner", "SuperNova80.py")
+BOT_PATH = os.path.join(ROOT, "runner", "SuperNova82.py")
 MAX_MIN = float(os.environ.get("SESSION_MAX_MIN", "345"))
 LOGIN = int(os.environ["MT5_LOGIN"])
 PASSWORD = os.environ["MT5_PASSWORD"]
 SERVER = os.environ["MT5_SERVER"]
 
 os.makedirs(STATE_DIR, exist_ok=True)
-STATE_MAIN = os.path.join(STATE_DIR, "SuperNova80_state.json")
+STATE_MAIN = os.path.join(STATE_DIR, "SuperNova82_state.json")
 STATE_BAK = STATE_MAIN + ".bak"
-BURST_STATE = os.path.join(STATE_DIR, "SuperNova80_burst.json")
+BURST_STATE = os.path.join(STATE_DIR, "SuperNova82_burst.json")
 RUNTIME = os.path.join(STATE_DIR, "runtime.json")
 LAST_END = os.path.join(STATE_DIR, "last_session_end.txt")
 GAPS = os.path.join(STATE_DIR, "gaps.csv")
@@ -45,6 +45,7 @@ APPROVAL = os.path.join(STATE_DIR, "approval.json")
 SESSION_ID = os.environ.get("GITHUB_RUN_ID") or str(int(time.time()))
 APPROVAL_REQUIRED = os.environ.get("APPROVAL_REQUIRED", "true").lower() != "false"
 MAGIC = 2886
+_BOT = {"name": None, "md5": None, "bytes": None}
 
 
 def utc():
@@ -70,7 +71,8 @@ def status_snapshot(mt5, extra=None):
         "session_id": SESSION_ID,
         "updated_at": stamp(),
         "state": "running",
-        "equity_day": getattr(sys.modules.get("supernova80"), "EQUITY_DAY", None),
+        "equity_day": getattr(sys.modules.get("supernova82"), "EQUITY_DAY", None),
+        "bot": dict(_BOT),
     }
     try:
         ai = mt5.account_info()
@@ -401,9 +403,18 @@ def main():
     say("TRADE_GATE installed approval_required=%s" % APPROVAL_REQUIRED)
     write_status(mt5, {"state": "starting", "session_started_at": stamp(started)})
 
-    spec = importlib.util.spec_from_file_location("supernova80", BOT_PATH)
+    try:
+        import hashlib
+        _raw = open(BOT_PATH, "rb").read()
+        _BOT["md5"] = hashlib.md5(_raw).hexdigest()
+        _BOT["bytes"] = len(_raw)
+        say("BOT_MD5 %s bytes=%d path=%s" % (_BOT["md5"], _BOT["bytes"], BOT_PATH))
+    except Exception as e:
+        say("BOT_MD5 FAILED %s" % e)
+
+    spec = importlib.util.spec_from_file_location("supernova82", BOT_PATH)
     bot = importlib.util.module_from_spec(spec)
-    sys.modules["supernova80"] = bot
+    sys.modules["supernova82"] = bot
     spec.loader.exec_module(bot)
 
     # keep the bot's own files inside the repo's state folder
@@ -427,6 +438,10 @@ def main():
         os.path.exists(STATE_MAIN), os.path.exists(STATE_BAK), os.path.exists(BURST_STATE)))
 
     apply_symbol_suffix(mt5, bot)
+
+    _BOT["name"] = getattr(bot, "BOT_NAME", None)
+    say("BOT_LOADED name=%s md5=%s" % (_BOT["name"], _BOT["md5"]))
+    write_status(mt5, {"session_started_at": stamp(started)}, force_push=True)
 
     bot.time = Clock(time, deadline, mt5, stamp(started))
     exit_reason = "unknown"

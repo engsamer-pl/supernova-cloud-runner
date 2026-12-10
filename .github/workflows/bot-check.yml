@@ -1,0 +1,26 @@
+name: bot-check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/bot-check.yml"
+jobs:
+  md5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch the bot from the private repo and hash it
+        env:
+          BOT_KEY_B64: ${{ secrets.BOT_KEY_B64 }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh && printf '%s' "$BOT_KEY_B64" | base64 -d > ~/.ssh/botkey && chmod 600 ~/.ssh/botkey
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/botkey -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+          git clone --depth 1 git@github.com:engsamer-pl/supernova-bot.git /tmp/botsrc
+          ls -la /tmp/botsrc
+          echo "BOT_FILE_BYTES $(wc -c < /tmp/botsrc/SuperNova82.py)"
+          echo "BOT_FILE_LINES $(wc -l < /tmp/botsrc/SuperNova82.py)"
+          echo "BOT_FILE_MD5 $(md5sum /tmp/botsrc/SuperNova82.py | cut -d' ' -f1)"
+          echo "BOT_NAME $(grep -m1 '^BOT_NAME' /tmp/botsrc/SuperNova82.py)"
+          echo "BOT_VERSION_LINE $(head -1 /tmp/botsrc/SuperNova82.py | cut -c1-90)"
+          rm -f ~/.ssh/botkey
