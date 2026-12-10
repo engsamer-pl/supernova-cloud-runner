@@ -516,8 +516,14 @@ def launch_terminal_with_algo(path):
             f.write("[Common]\nLogin=%d\nPassword=%s\nServer=%s\n[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=1\n"
                     % (LOGIN, PASSWORD, SERVER))
         exe = path if path.lower().endswith("terminal64.exe") else os.path.join(path, "terminal64.exe")
-        subprocess.Popen([exe, "/portable", "/config:" + ini], close_fds=True)
-        say("TERMINAL LAUNCHED with algo trading config")
+        if READ_ONLY:
+            # read-only never sends an order, so skip the portable trading config: the plain
+            # launch is the one that reliably attaches (same method the account probe uses)
+            subprocess.Popen([exe], close_fds=True)
+            say("TERMINAL LAUNCHED plain (read-only, no trading config)")
+        else:
+            subprocess.Popen([exe, "/portable", "/config:" + ini], close_fds=True)
+            say("TERMINAL LAUNCHED with algo trading config")
         time.sleep(25)
     except Exception as e:
         say("TERMINAL LAUNCH FAILED %s" % e)
