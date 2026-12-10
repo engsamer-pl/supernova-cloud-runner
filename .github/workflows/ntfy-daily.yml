@@ -29,13 +29,14 @@ jobs:
               try: return f"{float(v):,.{d}f}"
               except Exception: return str(v)
 
-          now = datetime.datetime.utcnow() + datetime.timedelta(hours=2)
+          from zoneinfo import ZoneInfo
+          now = datetime.datetime.now(ZoneInfo("Africa/Cairo"))
           day = now.strftime("%d/%m")
           a = s.get("account") or {}
           dt = s.get("deals_today") or {}
           bot = s.get("bot") or {}
           ctl = s.get("control") or {}
-          lines = [f"ملخص {day}"]
+          lines = [f"ملخص {day} · 23:59 Cairo"]
           if s.get("error"):
               lines.append(f"تعذر جلب البيانات: {s['error'][:80]}")
           else:
