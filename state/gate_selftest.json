@@ -8,25 +8,25 @@
    "got": "OK",
    "pass": true,
    "log": [
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN LEVERAGE OK XAUUSD lot=0.01 exness=499.7 mt5=500.0 used=499.7 required=390 src=exness ts=2026-12-10T16:57:29Z"
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN LEVERAGE OK XAUUSD lot=0.01 server=499.9 mt5=500.0 used=499.9 required=390 src=server-only ts=2026-12-10T17:18:47Z"
    ],
    "lev": {
     "leverage": 500,
     "source": "live",
-    "at": "2026-12-10T16:57:29Z",
-    "last_good_at": "2026-12-10T16:57:29Z",
+    "at": "2026-12-10T17:18:47Z",
+    "last_good_at": "2026-12-10T17:18:47Z",
     "fails": 0,
     "margin_used": 0.0,
     "margin_free": 300.0,
     "equity": 300.0,
-    "exness": 499.7,
+    "exness": 499.9,
     "mt5": 500.0,
-    "used": 499.7,
+    "used": 499.9,
     "required": 390.0,
     "status": "OK",
     "pair": "XAUUSD",
-    "order_margin": 7.48,
-    "gate_at": "2026-12-10T16:57:29Z"
+    "order_margin": 7.46,
+    "gate_at": "2026-12-10T17:18:47Z"
    }
   },
   {
@@ -37,26 +37,26 @@
    "got": "BLOCK",
    "pass": true,
    "log": [
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN LEVERAGE BLOCK XAUUSD lot=0.01 exness=499.7 mt5=500.0 used=499.7 required=2000 src=exness ts=2026-12-10T16:57:29Z",
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN BLOCK XAUUSD lot=0.01 live=499.7 used=499.7 required=2000 - NO order_send"
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN LEVERAGE BLOCK XAUUSD lot=0.01 server=499.9 mt5=500.0 used=499.9 required=2000 src=server-only ts=2026-12-10T17:18:47Z",
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN BLOCK XAUUSD lot=0.01 live=499.9 used=499.9 required=2000 - NO order_send"
    ],
    "lev": {
     "leverage": 500,
     "source": "live",
-    "at": "2026-12-10T16:57:29Z",
-    "last_good_at": "2026-12-10T16:57:29Z",
+    "at": "2026-12-10T17:18:47Z",
+    "last_good_at": "2026-12-10T17:18:47Z",
     "fails": 0,
     "margin_used": 0.0,
     "margin_free": 300.0,
     "equity": 300.0,
-    "exness": 499.7,
+    "exness": 499.9,
     "mt5": 500.0,
-    "used": 499.7,
+    "used": 499.9,
     "required": 2000.0,
     "status": "BLOCK",
     "pair": "XAUUSD",
-    "order_margin": 7.48,
-    "gate_at": "2026-12-10T16:57:29Z"
+    "order_margin": 7.46,
+    "gate_at": "2026-12-10T17:18:47Z"
    }
   },
   {
@@ -67,26 +67,26 @@
    "got": "OK",
    "pass": true,
    "log": [
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN BLOCK XAUUSD lot=0.01 live=499.7 used=499.7 required=2000 - NO order_send",
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN LEVERAGE OK USOIL lot=0.01 exness=498.5 mt5=500.0 used=498.5 required=199 src=exness ts=2026-12-10T16:57:29Z"
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN BLOCK XAUUSD lot=0.01 live=499.9 used=499.9 required=2000 - NO order_send",
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN LEVERAGE OK USOIL lot=0.01 server=501.4 mt5=500.0 used=500.0 required=199 src=server-only ts=2026-12-10T17:18:47Z"
    ],
    "lev": {
     "leverage": 500,
     "source": "live",
-    "at": "2026-12-10T16:57:29Z",
-    "last_good_at": "2026-12-10T16:57:29Z",
+    "at": "2026-12-10T17:18:47Z",
+    "last_good_at": "2026-12-10T17:18:47Z",
     "fails": 0,
     "margin_used": 0.0,
     "margin_free": 300.0,
     "equity": 300.0,
-    "exness": 498.5,
+    "exness": 501.4,
     "mt5": 500.0,
-    "used": 498.5,
+    "used": 500.0,
     "required": 199.0,
     "status": "OK",
     "pair": "USOIL",
     "order_margin": 1.63,
-    "gate_at": "2026-12-10T16:57:29Z"
+    "gate_at": "2026-12-10T17:18:47Z"
    }
   },
   {
@@ -97,26 +97,26 @@
    "got": "BLOCK",
    "pass": true,
    "log": [
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN LEVERAGE BLOCK USOIL lot=0.01 exness=498.5 mt5=500.0 used=498.5 required=600 src=exness ts=2026-12-10T16:57:29Z",
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN BLOCK USOIL lot=0.01 live=498.5 used=498.5 required=600 - NO order_send"
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN LEVERAGE BLOCK USOIL lot=0.01 server=501.4 mt5=500.0 used=500.0 required=600 src=server-only ts=2026-12-10T17:18:47Z",
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN BLOCK USOIL lot=0.01 live=501.4 used=500.0 required=600 - NO order_send"
    ],
    "lev": {
     "leverage": 500,
     "source": "live",
-    "at": "2026-12-10T16:57:29Z",
-    "last_good_at": "2026-12-10T16:57:29Z",
+    "at": "2026-12-10T17:18:47Z",
+    "last_good_at": "2026-12-10T17:18:47Z",
     "fails": 0,
     "margin_used": 0.0,
     "margin_free": 300.0,
     "equity": 300.0,
-    "exness": 498.5,
+    "exness": 501.4,
     "mt5": 500.0,
-    "used": 498.5,
+    "used": 500.0,
     "required": 600.0,
     "status": "BLOCK",
     "pair": "USOIL",
     "order_margin": 1.63,
-    "gate_at": "2026-12-10T16:57:29Z"
+    "gate_at": "2026-12-10T17:18:47Z"
    }
   },
   {
@@ -127,14 +127,14 @@
    "got": "OK",
    "pass": true,
    "log": [
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN BLOCK USOIL lot=0.01 live=498.5 used=498.5 required=600 - NO order_send",
-    "[2026-12-10T16:57:29Z] SESSION PRE-OPEN LEVERAGE OK EURUSD lot=0.01 exness=500.1 mt5=500.0 used=500.0 required=480 src=exness ts=2026-12-10T16:57:29Z"
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN BLOCK USOIL lot=0.01 live=501.4 used=500.0 required=600 - NO order_send",
+    "[2026-12-10T17:18:47Z] SESSION PRE-OPEN LEVERAGE OK EURUSD lot=0.01 server=500.1 mt5=500.0 used=500.0 required=480 src=server-only ts=2026-12-10T17:18:47Z"
    ],
    "lev": {
     "leverage": 500,
     "source": "live",
-    "at": "2026-12-10T16:57:29Z",
-    "last_good_at": "2026-12-10T16:57:29Z",
+    "at": "2026-12-10T17:18:47Z",
+    "last_good_at": "2026-12-10T17:18:47Z",
     "fails": 0,
     "margin_used": 0.0,
     "margin_free": 300.0,
@@ -146,7 +146,7 @@
     "status": "OK",
     "pair": "EURUSD",
     "order_margin": 2.16,
-    "gate_at": "2026-12-10T16:57:29Z"
+    "gate_at": "2026-12-10T17:18:47Z"
    }
   }
  ],
@@ -154,14 +154,14 @@
  "fallback": {
   "go": true,
   "log": [
-   "[2026-12-10T16:57:29Z] SESSION LEVERAGE SOURCE fallback pair=NOSUCHSY reason=no symbol_info using=500.0 last_good=2026-12-10T16:57:29Z",
-   "[2026-12-10T16:57:29Z] SESSION PRE-OPEN LEVERAGE OK NOSUCHSY lot=0.01 exness=None mt5=500.0 used=500.0 required=480 src=mt5-fallback ts=2026-12-10T16:57:29Z"
+   "[2026-12-10T17:18:47Z] SESSION LEVERAGE SOURCE fallback pair=NOSUCHSY reason=no symbol_info using=500.0 last_good=2026-12-10T17:18:47Z",
+   "[2026-12-10T17:18:47Z] SESSION PRE-OPEN LEVERAGE OK NOSUCHSY lot=0.01 server=None mt5=500.0 used=500.0 required=480 src=fallback ts=2026-12-10T17:18:47Z"
   ],
   "lev": {
    "leverage": 500,
    "source": "live",
-   "at": "2026-12-10T16:57:29Z",
-   "last_good_at": "2026-12-10T16:57:29Z",
+   "at": "2026-12-10T17:18:47Z",
+   "last_good_at": "2026-12-10T17:18:47Z",
    "fails": 0,
    "margin_used": 0.0,
    "margin_free": 300.0,
@@ -173,7 +173,7 @@
    "status": "OK",
    "pair": "NOSUCHSY",
    "order_margin": null,
-   "gate_at": "2026-12-10T16:57:29Z"
+   "gate_at": "2026-12-10T17:18:47Z"
   }
  },
  "all_pass": true
