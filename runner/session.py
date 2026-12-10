@@ -60,6 +60,8 @@ APPROVAL_REQUIRED = os.environ.get("APPROVAL_REQUIRED", "true").lower() != "fals
 READ_ONLY = os.environ.get("READ_ONLY", "true").lower() != "false"
 MAGIC = 2886
 _BOT = {"name": None, "md5": None, "bytes": None}
+_KEY = []
+_GAP = None
 _GATE = {"bot": None}
 _LEV = {"leverage": None, "source": None, "at": None, "last_good_at": None, "fails": 0}
 
@@ -448,6 +450,10 @@ class Clock:
             if check_control() == "stop":
                 close_everything("dashboard stop")
                 raise SessionEnd()
+        if _KEY and now - getattr(self, "_last_key", 0) >= 300:
+            self._last_key = now
+            for _l in _KEY:
+                say("SESSION_KEY " + _l)
         if now - getattr(self, "_last_beat", 0) >= 15:
             self._last_beat = now
             try:
@@ -649,7 +655,8 @@ def main():
         say("SESSION_REFUSED another session holds the lock")
         return
 
-    measure_gap(started)
+    global _GAP
+    _GAP = measure_gap(started)
 
     mt5, info = login_mt5()
     deadline = time.time() + MAX_MIN * 60
@@ -743,8 +750,9 @@ def main():
         "MODE read_only=%s approval_required=%s" % (READ_ONLY, os.environ.get("APPROVAL_REQUIRED", "true")),
         "ACCOUNT login=%s server=%s currency=%s balance=%.2f equity=%.2f leverage=%s" % (
             info.login, info.server, info.currency, info.balance, info.equity, info.leverage),
-        "SESSION_START %s max_min=%s" % (stamp(started), MAX_MIN),
+        "SESSION_START %s max_min=%s gap_seconds=%s" % (stamp(started), MAX_MIN, _GAP),
     ]
+    _KEY[:] = key
     for line in key:
         say("SESSION_KEY " + line)
     step_summary(["### SESSION_KEY"] + ["- `%s`" % x for x in key])
