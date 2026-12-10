@@ -752,7 +752,15 @@ def main():
     global _GAP
     _GAP = measure_gap(started)
 
-    mt5, info = login_mt5()
+    try:
+        mt5, info = login_mt5()
+    except SystemExit as e:
+        say("SESSION FAILED to connect: %s" % e)
+        try:
+            write_status(None, {"state": "blocked", "reason": "MT5 could not log in", "failed_at": stamp(utc())})
+        except Exception as ee:
+            say("FAILED STATUS PUSH failed %s" % ee)
+        raise
     deadline = time.time() + MAX_MIN * 60
 
     foreign, foreign_list = foreign_activity(mt5)
