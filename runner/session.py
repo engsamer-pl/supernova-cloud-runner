@@ -378,12 +378,13 @@ def login_mt5():
 def main():
     started = utc()
     say("SESSION_START %s max_min=%s" % (stamp(started), MAX_MIN))
-    measure_gap(started)
 
     if not acquire_lock():
         write_status(None, {"state": "blocked", "reason": "another session holds the lock"})
         say("SESSION_REFUSED another session holds the lock")
         return
+
+    measure_gap(started)
 
     mt5, info = login_mt5()
     deadline = time.time() + MAX_MIN * 60

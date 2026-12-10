@@ -2,6 +2,8 @@ name: session
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '*/30 * * * *'
 
 concurrency:
   group: supernova-session
