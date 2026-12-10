@@ -664,7 +664,9 @@ def pairs_state(bot, now=None):
             close_min = c - cut
             row["zone"] = "summer" if summer else "winter"
             row["window"] = {"open": "%02d:%02d" % (o // 60, o % 60),
-                             "close": "%02d:%02d" % (close_min // 60, close_min % 60),
+                             "close": "%02d:%02d" % ((close_min % 1440) // 60, close_min % 60),
+                             "close_raw": "%02d:%02d" % (c // 60, c % 60),
+                             "over_midnight": bool(close_min < o or close_min >= 1440),
                              "cutoff_min": cut}
             for d in range(0, 8):
                 day = base + datetime.timedelta(days=d)
