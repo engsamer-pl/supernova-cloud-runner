@@ -596,6 +596,10 @@ def apply_symbol_suffix(mt5, bot):
     missing = [p for p in getattr(bot, "PAIRS", []) if p not in mapping]
     if missing:
         say("SYMBOL MISSING %s" % missing)
+    # remember broker symbol -> bot-table name before PAIRS is rewritten, so the
+    # pairs card can still find the window table by base name
+    global _BASE_OF
+    _BASE_OF = {v: k for k, v in mapping.items() if k != v}
     if os.environ.get("SYMBOL_SUFFIX_MAP", "true").lower() == "true" and changed:
         bot.PAIRS = [mapping.get(p, p) for p in bot.PAIRS]
         if hasattr(bot, "BURST_PAIRS"):
@@ -647,14 +651,38 @@ def wait_quotes(mt5, bot, timeout=120):
     return len(ready), len(names)
 
 
+# suffix -> base pair, filled by apply_symbol_suffix. The broker names symbols
+# EURUSDc / EURUSDm / XAUUSDc; the bot's tables are keyed by the base name.
+_BASE_OF = {}
+
+
+def _base_pair(bot, pair):
+    """The bot-table name for a broker symbol, whatever suffix this account uses."""
+    table = getattr(bot, "FOREX_SESSIONS_UTC", {}) or {}
+    if pair in table:
+        return pair
+    if pair in _BASE_OF and _BASE_OF[pair] in table:
+        return _BASE_OF[pair]
+    # generic: strip trailing letters until a table key matches (works for m, c, .pro, -5 ...)
+    p = str(pair)
+    while len(p) > 3 and p not in table and p[-1].isalpha():
+        p = p[:-1]
+        if p in table:
+            return p
+    return None
+
+
 def _pair_window(bot, pair, day_utc):
     """One pair's window for that UTC day, taken from the bot's own table and DST rule."""
-    sess = (getattr(bot, "FOREX_SESSIONS_UTC", {}) or {}).get(pair)
+    base = _base_pair(bot, pair)
+    if not base:
+        return None
+    sess = (getattr(bot, "FOREX_SESSIONS_UTC", {}) or {}).get(base)
     if not sess:
         return None
     noon = day_utc.replace(hour=12, minute=0, second=0, microsecond=0)
     try:
-        summer = bool(bot.session_is_summer(pair, noon))
+        summer = bool(bot.session_is_summer(base, noon))
     except Exception:
         summer = False
     o, c = (sess[2], sess[3]) if summer else (sess[0], sess[1])
@@ -677,6 +705,8 @@ def pairs_state(bot, now=None):
         try:
             w = _pair_window(bot, pair, now)
             if not w:
+                # never render a failed lookup as a confident "closed"
+                row["state"] = "unknown"
                 row["reason"] = "no window in the bot table"
                 rows.append(row)
                 continue
