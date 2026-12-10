@@ -91,9 +91,11 @@ jobs:
 
       - name: Run trading session
         env:
-          MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
-          MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
-          MT5_SERVER: ${{ secrets.MT5_SERVER }}
+          MT5_LOGIN: ${{ vars.SUPERNOVA_ACCOUNT == 'real' && secrets.EX_REAL_LOGIN || secrets.MT5_LOGIN }}
+          MT5_PASSWORD: ${{ vars.SUPERNOVA_ACCOUNT == 'real' && secrets.EX_REAL_PASSWORD || secrets.MT5_PASSWORD }}
+          MT5_SERVER: ${{ vars.SUPERNOVA_ACCOUNT == 'real' && secrets.EX_REAL_SERVER || secrets.MT5_SERVER }}
+          STATE_DIR: ${{ vars.SUPERNOVA_ACCOUNT == 'real' && 'state-real' || 'state' }}
+          READ_ONLY: ${{ vars.SUPERNOVA_READ_ONLY || 'true' }}
           DASH_PUSH: ${{ secrets.DASH_PUSH }}
           SESSION_MAX_MIN: '345'
         run: python runner/session.py

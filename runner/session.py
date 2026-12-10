@@ -44,6 +44,7 @@ LOCK = os.path.join(STATE_DIR, "session.lock.json")
 APPROVAL = os.path.join(STATE_DIR, "approval.json")
 SESSION_ID = os.environ.get("GITHUB_RUN_ID") or str(int(time.time()))
 APPROVAL_REQUIRED = os.environ.get("APPROVAL_REQUIRED", "true").lower() != "false"
+READ_ONLY = os.environ.get("READ_ONLY", "true").lower() != "false"
 MAGIC = 2886
 _BOT = {"name": None, "md5": None, "bytes": None}
 _GATE = {"bot": None}
@@ -343,6 +344,10 @@ def install_trade_gate(mt5):
     def gate(request):
         if request.get("position"):
             return real_send(request)
+        if READ_ONLY:
+            say("READ_ONLY BLOCK %s vol=%s - the app is in read-only mode, no order_send" % (
+                request.get("symbol"), request.get("volume")))
+            return None
         if not state["approved"]:
             ap = read_json(APPROVAL, {})
             if ap.get("session_id") == SESSION_ID and ap.get("allow_first_trade") is True:
