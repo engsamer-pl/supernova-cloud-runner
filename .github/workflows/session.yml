@@ -2,8 +2,6 @@ name: session
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "*/5 * * * *"
 
 concurrency:
   group: supernova-session
@@ -11,6 +9,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   session:
@@ -111,6 +110,17 @@ jobs:
             git pull --rebase origin main
             git push
           }
+
+      - name: Queue the next session
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+          $uri = "https://api.github.com/repos/${{ github.repository }}/actions/workflows/session.yml/dispatches"
+          Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Body '{"ref":"main"}' -ContentType "application/json"
+          Write-Host "NEXT_SESSION_QUEUED"
 
       - name: Show last session lines
         if: always()
