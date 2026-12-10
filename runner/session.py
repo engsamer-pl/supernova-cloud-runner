@@ -62,6 +62,7 @@ MAGIC = 2886
 _BOT = {"name": None, "md5": None, "bytes": None}
 _KEY = []
 _GAP = None
+_PAIRS_CACHE = [None]
 _GATE = {"bot": None}
 _LEV = {"leverage": None, "source": None, "at": None, "last_good_at": None, "fails": 0}
 
@@ -93,6 +94,7 @@ def status_snapshot(mt5, extra=None):
         "equity_day": getattr(sys.modules.get("supernova_bot"), "EQUITY_DAY", None),
         "bot": dict(_BOT),
         "leverage_check": dict(_LEV),
+        "pairs_state": _PAIRS_CACHE[0],
     }
     try:
         ai = mt5.account_info()
@@ -450,6 +452,14 @@ class Clock:
             if check_control() == "stop":
                 close_everything("dashboard stop")
                 raise SessionEnd()
+        if now - getattr(self, "_last_pairs", 0) >= 60:
+            self._last_pairs = now
+            try:
+                _b = _GATE.get("bot")
+                if _b is not None:
+                    _PAIRS_CACHE[0] = pairs_state(_b)
+            except Exception:
+                pass
         if _KEY and now - getattr(self, "_last_key", 0) >= 300:
             self._last_key = now
             for _l in _KEY:
@@ -617,6 +627,80 @@ def wait_quotes(mt5, bot, timeout=120):
     return len(ready), len(names)
 
 
+def _pair_window(bot, pair, day_utc):
+    """One pair's window for that UTC day, taken from the bot's own table and DST rule."""
+    sess = (getattr(bot, "FOREX_SESSIONS_UTC", {}) or {}).get(pair)
+    if not sess:
+        return None
+    noon = day_utc.replace(hour=12, minute=0, second=0, microsecond=0)
+    try:
+        summer = bool(bot.session_is_summer(pair, noon))
+    except Exception:
+        summer = False
+    o, c = (sess[2], sess[3]) if summer else (sess[0], sess[1])
+    cut = int(getattr(bot, "FOREX_SESSION_CUTOFF_MIN", 0) or 0)
+    return int(o), int(c), cut, summer
+
+
+def pairs_state(bot, now=None):
+    """Per-pair active state and next open/close, read from the bot itself (never re-declared here)."""
+    now = now or utc()
+    rows = []
+    try:
+        pairs = list(getattr(bot, "PAIRS", []))
+    except Exception:
+        pairs = []
+    base = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    for pair in pairs:
+        row = {"pair": pair, "state": "closed", "reason": "", "window": None,
+               "next_open": None, "next_close": None, "zone": None}
+        try:
+            w = _pair_window(bot, pair, now)
+            if not w:
+                row["reason"] = "no window in the bot table"
+                rows.append(row)
+                continue
+            o, c, cut, summer = w
+            close_min = c - cut
+            row["zone"] = "summer" if summer else "winter"
+            row["window"] = {"open": "%02d:%02d" % (o // 60, o % 60),
+                             "close": "%02d:%02d" % (close_min // 60, close_min % 60),
+                             "cutoff_min": cut}
+            for d in range(0, 8):
+                day = base + datetime.timedelta(days=d)
+                wd = _pair_window(bot, pair, day)
+                if not wd:
+                    break
+                o2, c2, cut2, _s2 = wd
+                open_dt = day + datetime.timedelta(minutes=o2)
+                close_dt = day + datetime.timedelta(minutes=c2 - cut2)
+                if row["state"] != "active" and open_dt <= now < close_dt:
+                    row["state"] = "active"
+                if open_dt > now and row["next_open"] is None:
+                    row["next_open"] = stamp(open_dt)
+                if close_dt > now and row["next_close"] is None:
+                    row["next_close"] = stamp(close_dt)
+            if row["state"] == "active":
+                try:
+                    why = bot.pair_day_block_reason(pair)
+                except Exception:
+                    why = None
+                if why:
+                    row["state"] = "closed"
+                    row["reason"] = str(why)
+                else:
+                    try:
+                        hmp, hmp_note = bot.is_high_margin_period()
+                    except Exception:
+                        hmp, hmp_note = False, ""
+                    if hmp:
+                        row["reason"] = str(hmp_note)
+        except Exception as e:
+            row["reason"] = "read failed: %s" % e
+        rows.append(row)
+    return rows
+
+
 def login_mt5():
     import MetaTrader5 as mt5
     path = os.environ.get("MT5_PATH") or None
@@ -753,6 +837,10 @@ def main():
             info.login, info.server, info.currency, info.balance, info.equity, info.leverage),
         "SESSION_START %s max_min=%s gap_seconds=%s" % (stamp(started), MAX_MIN, _GAP),
     ]
+    try:
+        _PAIRS_CACHE[0] = pairs_state(bot)
+    except Exception as e:
+        say("PAIRS STATE failed %s" % e)
     _KEY[:] = key
     for line in key:
         say("SESSION_KEY " + line)
