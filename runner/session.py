@@ -370,6 +370,28 @@ def install_trade_gate(mt5):
     return state
 
 
+def close_everything(reason):
+    """The dashboard stop button closes open trades before the loop ends."""
+    try:
+        _bot = _GATE.get("bot")
+        if _bot is None:
+            return
+        say("STOP CLOSE_ALL %s" % reason)
+        _bot.close_all(reason=reason)
+        try:
+            left = len(mt5_positions_left())
+        except Exception:
+            left = -1
+        say("STOP CLOSE_ALL done left=%s" % left)
+    except Exception as e:
+        say("STOP CLOSE_ALL FAILED %s" % e)
+
+
+def mt5_positions_left():
+    import MetaTrader5 as _m
+    return _m.positions_get() or []
+
+
 class SessionEnd(Exception):
     pass
 
@@ -393,6 +415,7 @@ class Clock:
         if now - getattr(self, "_last_ctl", 0) >= 30:
             self._last_ctl = now
             if check_control() == "stop":
+                close_everything("dashboard stop")
                 raise SessionEnd()
         if now - getattr(self, "_last_beat", 0) >= 15:
             self._last_beat = now
