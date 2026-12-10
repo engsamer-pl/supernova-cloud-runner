@@ -33,6 +33,13 @@ RUNTIME = os.path.join(STATE_DIR, "runtime.json")
 LAST_END = os.path.join(STATE_DIR, "last_session_end.txt")
 GAPS = os.path.join(STATE_DIR, "gaps.csv")
 SESSION_LOG = os.path.join(ROOT, "session_stdout.log")
+STATUS = os.path.join(STATE_DIR, "status.json")
+CONTROL = os.path.join(STATE_DIR, "control.json")
+LOCK = os.path.join(STATE_DIR, "session.lock.json")
+APPROVAL = os.path.join(STATE_DIR, "approval.json")
+SESSION_ID = os.environ.get("GITHUB_RUN_ID") or str(int(time.time()))
+APPROVAL_REQUIRED = os.environ.get("APPROVAL_REQUIRED", "true").lower() != "false"
+MAGIC = 2886
 
 
 def utc():
@@ -53,6 +60,112 @@ def say(msg):
         pass
 
 
+def status_snapshot(mt5, extra=None):
+    snap = {
+        "session_id": SESSION_ID,
+        "updated_at": stamp(),
+        "state": "running",
+        "equity_day": getattr(sys.modules.get("supernova80"), "EQUITY_DAY", None),
+    }
+    try:
+        ai = mt5.account_info()
+        if ai:
+            masked = ("*" * max(0, len(str(ai.login)) - 3)) + str(ai.login)[-3:]
+            snap["account"] = {"login_masked": masked, "server": ai.server, "currency": ai.currency,
+                               "balance": round(ai.balance, 2), "equity": round(ai.equity, 2),
+                               "margin_free": round(ai.margin_free, 2), "leverage": ai.leverage}
+        pos = mt5.positions_get() or []
+        snap["open_positions"] = [
+            {"ticket": p.ticket, "symbol": p.symbol, "type": "buy" if p.type == 0 else "sell",
+             "volume": p.volume, "price_open": p.price_open, "sl": p.sl, "tp": p.tp,
+             "profit": round(p.profit, 2), "magic": p.magic} for p in pos]
+        snap["open_count"] = len(pos)
+    except Exception as e:
+        snap["account_error"] = str(e)
+    try:
+        lines = []
+        if os.path.exists(SESSION_LOG):
+            with open(SESSION_LOG, "r", encoding="utf-8", errors="replace") as f:
+                lines = [l.rstrip() for l in f.readlines()[-40:]]
+        snap["log_tail"] = [l[:300] for l in lines]
+    except Exception:
+        pass
+    if extra:
+        snap.update(extra)
+    return snap
+
+
+def write_status(mt5, extra=None):
+    try:
+        write_json(STATUS, status_snapshot(mt5, extra))
+    except Exception as e:
+        say("STATUS WRITE FAILED %s" % e)
+
+
+def check_control():
+    c = read_json(CONTROL, {})
+    return str(c.get("desired", "")).lower()
+
+
+def acquire_lock():
+    lock = read_json(LOCK, {})
+    if lock:
+        age = None
+        try:
+            prev = datetime.datetime.strptime(lock.get("heartbeat_at", ""), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+            age = (utc() - prev).total_seconds()
+        except Exception:
+            pass
+        if age is not None and age < 300 and lock.get("session_id") != SESSION_ID:
+            say("LOCK BUSY by session %s (heartbeat %ds ago)" % (lock.get("session_id"), age))
+            return False
+    write_json(LOCK, {"session_id": SESSION_ID, "started_at": stamp(), "heartbeat_at": stamp()})
+    return True
+
+
+def heartbeat():
+    try:
+        write_json(LOCK, {"session_id": SESSION_ID, "started_at": stamp(), "heartbeat_at": stamp()})
+    except Exception:
+        pass
+
+
+def foreign_activity(mt5):
+    """True when the account shows positions this bot does not own."""
+    try:
+        pos = mt5.positions_get() or []
+    except Exception:
+        return False, []
+    foreign = [p for p in pos if p.magic != MAGIC]
+    return (len(foreign) > 0), [{"ticket": p.ticket, "symbol": p.symbol, "magic": p.magic} for p in foreign]
+
+
+def install_trade_gate(mt5):
+    """Every order passes through here. The first order of a session needs an approval row."""
+    real_send = mt5.order_send
+    state = {"approved": not APPROVAL_REQUIRED}
+
+    def gate(request):
+        if not state["approved"]:
+            ap = read_json(APPROVAL, {})
+            if ap.get("session_id") == SESSION_ID and ap.get("allow_first_trade") is True:
+                state["approved"] = True
+                say("TRADE_APPROVED first trade allowed for session %s" % SESSION_ID)
+            else:
+                say("TRADE_BLOCKED first trade of session %s has no approval; request=%s" % (
+                    SESSION_ID, {k: request.get(k) for k in ("symbol", "type", "volume")}))
+                return None
+        res = real_send(request)
+        try:
+            say("TRADE_SENT %s retcode=%s" % (request.get("symbol"), getattr(res, "retcode", "?")))
+        except Exception:
+            pass
+        return res
+
+    mt5.order_send = gate
+    return state
+
+
 class SessionEnd(Exception):
     pass
 
@@ -60,16 +173,31 @@ class SessionEnd(Exception):
 class Clock:
     """Stands in for the bot module's `time` so a deadline can end the loop cleanly."""
 
-    def __init__(self, real, deadline):
+    def __init__(self, real, deadline, mt5=None, started_at=None):
         self._real = real
         self._deadline = deadline
+        self._mt5 = mt5
+        self._started_at = started_at
+        self._last_beat = 0
 
     def __getattr__(self, name):
         return getattr(self._real, name)
 
     def sleep(self, secs):
         self._real.sleep(secs)
-        if self._real.time() >= self._deadline:
+        now = self._real.time()
+        if now - getattr(self, "_last_ctl", 0) >= 30:
+            self._last_ctl = now
+            if check_control() == "stop":
+                raise SessionEnd()
+        if now - getattr(self, "_last_beat", 0) >= 15:
+            self._last_beat = now
+            try:
+                heartbeat()
+                write_status(self._mt5, {"session_started_at": self._started_at})
+            except Exception:
+                pass
+        if now >= self._deadline:
             raise SessionEnd()
 
 
@@ -140,8 +268,28 @@ def main():
     say("SESSION_START %s max_min=%s" % (stamp(started), MAX_MIN))
     measure_gap(started)
 
+    if not acquire_lock():
+        write_status(None, {"state": "blocked", "reason": "another session holds the lock"})
+        say("SESSION_REFUSED another session holds the lock")
+        return
+
     mt5, info = login_mt5()
     deadline = time.time() + MAX_MIN * 60
+
+    foreign, foreign_list = foreign_activity(mt5)
+    if foreign:
+        say("FOREIGN_ACTIVITY positions not opened by this bot: %s" % foreign_list)
+        write_status(mt5, {"state": "blocked", "reason": "another copy is trading on this account",
+                           "foreign": foreign_list})
+        try:
+            mt5.shutdown()
+        except Exception:
+            pass
+        return
+
+    install_trade_gate(mt5)
+    say("TRADE_GATE installed approval_required=%s" % APPROVAL_REQUIRED)
+    write_status(mt5, {"state": "starting", "session_started_at": stamp(started)})
 
     spec = importlib.util.spec_from_file_location("supernova80", BOT_PATH)
     bot = importlib.util.module_from_spec(spec)
@@ -168,7 +316,7 @@ def main():
     say("STATE FILES present: state=%s bak=%s burst=%s" % (
         os.path.exists(STATE_MAIN), os.path.exists(STATE_BAK), os.path.exists(BURST_STATE)))
 
-    bot.time = Clock(time, deadline)
+    bot.time = Clock(time, deadline, mt5, stamp(started))
     exit_reason = "unknown"
     try:
         bot.main()
@@ -208,6 +356,10 @@ def main():
             f.write(stamp() + "\n")
         say("SESSION_END %s reason=%s uptime_min=%.1f" % (
             stamp(), exit_reason, (utc() - started).total_seconds() / 60.0))
+        try:
+            write_json(LOCK, {})
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
