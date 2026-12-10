@@ -573,10 +573,14 @@ def apply_symbol_suffix(mt5, bot):
 def login_mt5():
     import MetaTrader5 as mt5
     path = os.environ.get("MT5_PATH") or None
-    launch_terminal_with_algo(path)
-    for attempt in range(1, 9):
-        ok = mt5.initialize(path, login=LOGIN, password=PASSWORD, server=SERVER, timeout=30000) if path else \
-            mt5.initialize(login=LOGIN, password=PASSWORD, server=SERVER, timeout=30000)
+    if not READ_ONLY:
+        launch_terminal_with_algo(path)
+        time.sleep(20)
+    else:
+        say("TERMINAL LAUNCH deferred to MetaTrader5.initialize (read-only probe path)")
+    for attempt in range(1, 5):
+        ok = mt5.initialize(path, login=LOGIN, password=PASSWORD, server=SERVER, timeout=180000) if path else \
+            mt5.initialize(login=LOGIN, password=PASSWORD, server=SERVER, timeout=180000)
         say("MT5 initialize attempt %d -> %s (last_error %s)" % (attempt, ok, mt5.last_error()))
         if ok:
             for _ in range(30):
@@ -591,8 +595,8 @@ def login_mt5():
                         say("MT5 terminal_info failed %s" % e)
                     return mt5, info
                 time.sleep(2)
-        time.sleep(15)
-    raise SystemExit("MT5 could not log in after 5 attempts")
+        time.sleep(20)
+    raise SystemExit("MT5 could not log in after 4 attempts")
 
 
 def main():

@@ -26,26 +26,25 @@ jobs:
         with:
           path: |
             C:\Program Files\MetaTrader 5 EXNESS
-            C:\Program Files\MetaTrader 5
-          key: mq-mt5-v3
+          key: mq-mt5-exness-v1
 
       - name: Install MetaTrader 5 terminal
         if: steps.cache-mt5.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $url = "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
+          $url = "https://download.terminal.free/cdn/web/exness.technologies.ltd/mt5/exness5setup.exe"
           $dst = "$env:RUNNER_TEMP\exness5setup.exe"
           Invoke-WebRequest -Uri $url -OutFile $dst
           $p = Start-Process -FilePath $dst -ArgumentList "/auto" -PassThru -Wait
           Write-Host "installer exit: $($p.ExitCode)"
-          Start-Sleep -Seconds 5
+          Start-Sleep -Seconds 10
 
       - name: Locate terminal
         shell: pwsh
         run: |
           $exe = $null
-          foreach ($c in @("C:\Program Files\MetaTrader 5 EXNESS","C:\Program Files\MetaTrader 5","C:\Program Files\Exness MetaTrader 5","C:\Program Files (x86)\MetaTrader 5")) {
+          foreach ($c in @("C:\Program Files\MetaTrader 5 EXNESS","C:\Program Files\Exness MetaTrader 5","C:\Program Files\MetaTrader 5")) {
             $t = Join-Path $c "terminal64.exe"
             if (Test-Path $t) { $exe = $t; break }
           }
@@ -54,14 +53,8 @@ jobs:
             if ($f) { $exe = $f.FullName }
           }
           if (-not $exe) { throw "terminal64.exe not found after install" }
-          # portable: the whole terminal lives inside the app folder, its data next to the exe
-          $app = Join-Path $env:GITHUB_WORKSPACE "mt5"
-          if (Test-Path $app) { Remove-Item -Recurse -Force $app }
-          New-Item -ItemType Directory -Path $app | Out-Null
-          Copy-Item -Path (Join-Path (Split-Path $exe -Parent) "*") -Destination $app -Recurse -Force
-          $exe = Join-Path $app "terminal64.exe"
           "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          Write-Host "MT5_PORTABLE_APP $exe"
+          Write-Host "MT5_EXE $exe"
 
       - name: Fetch bot code (private, removed at end of job)
         shell: pwsh
