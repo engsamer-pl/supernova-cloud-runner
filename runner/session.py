@@ -87,6 +87,7 @@ def status_snapshot(mt5, extra=None):
         "session_id": SESSION_ID,
         "updated_at": stamp(),
         "state": "running",
+        "read_only": READ_ONLY,
         "equity_day": getattr(sys.modules.get("supernova_bot"), "EQUITY_DAY", None),
         "bot": dict(_BOT),
         "leverage_check": dict(_LEV),
@@ -614,6 +615,7 @@ def main():
         return
 
     install_trade_gate(mt5)
+    say("MODE read_only=%s approval_required=%s - every order_send goes through the gate" % (READ_ONLY, APPROVAL_REQUIRED))
     say("TRADE_GATE installed approval_required=%s" % APPROVAL_REQUIRED)
     write_status(mt5, {"state": "starting", "session_started_at": stamp(started)})
 
