@@ -277,6 +277,89 @@ jobs:
           mt5.shutdown()
           '@ | Out-File -Encoding utf8 levprobe.py
           python levprobe.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Leverage gate self-test (no orders)
+        shell: pwsh
+        env:
+          EX_LOGIN: ${{ secrets.EX_LOGIN }}
+          EX_PASSWORD: ${{ secrets.EX_PASSWORD }}
+          EX_SERVER: ${{ secrets.EX_SERVER }}
+        run: |
+          @'
+          import os, json, sys, time, MetaTrader5 as mt5
+          os.environ["MT5_LOGIN"] = os.environ["EX_LOGIN"]
+          os.environ["MT5_PASSWORD"] = os.environ["EX_PASSWORD"]
+          os.environ["MT5_SERVER"] = os.environ["EX_SERVER"]
+          sys.path.insert(0, "runner")
+          import session as S
+          p = os.environ.get("MT5_PATH", "")
+          ok = mt5.initialize(p, login=int(os.environ["EX_LOGIN"]), password=os.environ["EX_PASSWORD"],
+                              server=os.environ["EX_SERVER"], timeout=180000)
+          print("GATE_ATTACH", ok, mt5.last_error(), flush=True)
+          class FakeBot:
+              PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "USOIL", "UKOIL"]
+              @staticmethod
+              def leverage_required(pair):
+                  p = str(pair).upper()
+                  if p == "UKOIL":
+                      return 199
+                  if p in ("XAUUSD", "BTCUSD"):
+                      return 390
+                  return 480
+              @staticmethod
+              def get_exness_leverage_cap(pair):
+                  return 2000.0
+          S._GATE["bot"] = FakeBot()
+          log_path = S.SESSION_LOG
+          def tail():
+              try:
+                  return open(log_path, "r", encoding="utf-8", errors="replace").read().strip().splitlines()[-2:]
+              except Exception:
+                  return []
+          cases = [
+              ("XAUUSDm", mt5.ORDER_TYPE_BUY, 0.01, 390, "OK", "gold normal"),
+              ("XAUUSDm", mt5.ORDER_TYPE_BUY, 0.01, 2000, "BLOCK", "gold in HMR 1:200"),
+              ("USOILm", mt5.ORDER_TYPE_BUY, 0.01, 199, "OK", "oil normal"),
+              ("USOILm", mt5.ORDER_TYPE_BUY, 0.01, 600, "BLOCK", "oil in HMR 1:20"),
+              ("EURUSDm", mt5.ORDER_TYPE_BUY, 0.01, 480, "OK", "fx normal"),
+          ]
+          out = {"cases": [], "attach": bool(ok)}
+          for sym, typ, vol, req, want, label in cases:
+              orig = S._bot_leverage_required
+              S._bot_leverage_required = lambda pair, _r=req: float(_r)
+              try:
+                  t = mt5.symbol_info_tick(sym)
+                  price = t.ask if t and t.ask else None
+                  go = S.preopen_leverage_check(mt5, {"symbol": sym, "type": typ, "volume": vol, "price": price})
+              finally:
+                  S._bot_leverage_required = orig
+              got = "OK" if go else "BLOCK"
+              row = {"case": label, "symbol": sym, "required": req, "expected": want, "got": got,
+                     "pass": got == want, "log": tail(), "lev": dict(S._LEV)}
+              out["cases"].append(row)
+              print("GATE_CASE " + json.dumps(row, default=str), flush=True)
+          # fallback path: unreadable symbol must not crash and must not block on the read failure alone
+          orig = S._bot_leverage_required
+          S._bot_leverage_required = lambda pair, _r=480: float(_r)
+          try:
+              go_fb = S.preopen_leverage_check(mt5, {"symbol": "NOSUCHSYM", "type": mt5.ORDER_TYPE_BUY, "volume": 0.01, "price": None})
+          finally:
+              S._bot_leverage_required = orig
+          out["fallback"] = {"go": bool(go_fb), "log": tail(), "lev": dict(S._LEV)}
+          print("GATE_FALLBACK " + json.dumps(out["fallback"], default=str), flush=True)
+          out["all_pass"] = all(c["pass"] for c in out["cases"])
+          open(os.path.join(os.environ["GITHUB_WORKSPACE"], "state", "gate_selftest.json"), "w", encoding="utf-8").write(json.dumps(out, indent=1, default=str))
+          mt5.shutdown()
+          '@ | Out-File -Encoding utf8 gateselftest.py
+          python gateselftest.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Publish gate self-test (no account data)
+        shell: pwsh
+        run: |
+          git config user.email bot@local
+          git config user.name bot
+          git add state/gate_selftest.json
+          git commit -m "gate self-test results" || exit 0
+          git pull --rebase --autostash
+          git push
       - name: Publish instrument specs (no account data)
         shell: pwsh
         run: |
