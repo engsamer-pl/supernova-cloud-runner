@@ -703,6 +703,20 @@ def pairs_state(bot, now=None):
     return rows
 
 
+def res_line():
+    """Real memory/CPU of this python process, from the OS."""
+    try:
+        import psutil
+        p = psutil.Process()
+        mi = p.memory_info()
+        peak = getattr(mi, "peak_wset", None) or getattr(mi, "rss", 0)
+        cpu = p.cpu_times()
+        return "RES mem_mb=%.1f peak_mb=%.1f cpu_s=%.1f" % (
+            mi.rss / 1048576.0, float(peak) / 1048576.0, float(cpu.user + cpu.system))
+    except Exception as e:
+        return "RES unreadable (%s)" % e
+
+
 def _cairo_src(bot):
     """Which Cairo offset path the bot itself will use on this host."""
     try:
@@ -851,6 +865,7 @@ def main():
         "BOT_MD5 %s" % _BOT["md5"],
         "QUOTES_READY %d/%d" % (_qr, _qn),
         "CAIRO_DST %s" % _cairo_src(bot),
+        res_line(),
         "MODE read_only=%s approval_required=%s" % (READ_ONLY, os.environ.get("APPROVAL_REQUIRED", "true")),
         "ACCOUNT login=%s server=%s currency=%s balance=%.2f equity=%.2f leverage=%s" % (
             info.login, info.server, info.currency, info.balance, info.equity, info.leverage),
