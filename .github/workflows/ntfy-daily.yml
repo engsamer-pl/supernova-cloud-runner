@@ -41,7 +41,7 @@ jobs:
           # next day so a delayed run still lands on the right Cairo day exactly once
           if now.hour == 23 and now.minute >= 50:
               dig_day = now.date()
-          elif now.hour == 0 and now.minute < 15:
+          elif now.hour == 0 and now.minute < 30:
               dig_day = (now - datetime.timedelta(days=1)).date()
           elif force:
               dig_day = now.date()
