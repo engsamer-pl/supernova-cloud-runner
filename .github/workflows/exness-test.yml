@@ -6,6 +6,7 @@ on:
       - ".github/workflows/exness-test.yml"
 jobs:
   exness-with-creds:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -90,6 +91,7 @@ jobs:
           '@ | Out-File -Encoding utf8 exprobe.py
           python exprobe.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
   algo-check:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -141,3 +143,99 @@ jobs:
               mt5.shutdown()
           '@ | Out-File -Encoding utf8 algocheck.py
           python algocheck.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+  leverage-read:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install python deps
+        run: python -m pip install --upgrade pip MetaTrader5
+      - name: Install Exness terminal
+        shell: pwsh
+        run: |
+          $url = "https://download.terminal.free/cdn/web/exness.technologies.ltd/mt5/exness5setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\ex.exe"
+          Start-Process -FilePath "$env:RUNNER_TEMP\ex.exe" -ArgumentList "/auto" -Wait
+          Start-Sleep -Seconds 10
+          $exe = (Get-ChildItem "C:\Program Files" -Recurse -Filter terminal64.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          "LEV_EXE $exe" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Read-only leverage probe (no orders, no order_check)
+        shell: pwsh
+        env:
+          EX_LOGIN: ${{ secrets.EX_LOGIN }}
+          EX_PASSWORD: ${{ secrets.EX_PASSWORD }}
+          EX_SERVER: ${{ secrets.EX_SERVER }}
+        run: |
+          @'
+          import os, time, json, MetaTrader5 as mt5
+          p = os.environ["MT5_PATH"]
+          t0 = time.time()
+          ok = mt5.initialize(p, login=int(os.environ["EX_LOGIN"]), password=os.environ["EX_PASSWORD"],
+                              server=os.environ["EX_SERVER"], timeout=180000)
+          print("LEV_ATTACH ok=%s err=%s after=%.0fs" % (ok, mt5.last_error(), time.time()-t0), flush=True)
+          if not ok:
+              raise SystemExit(0)
+          ai = mt5.account_info(); ti = mt5.terminal_info()
+          print("LEV_ACCOUNT login=%s server=%s company=%s currency=%s leverage=%s balance=%s equity=%s margin=%s margin_free=%s margin_level=%s margin_mode=%s trade_mode=%s" % (
+              ai.login, ai.server, ai.company, ai.currency, ai.leverage, ai.balance, ai.equity,
+              ai.margin, ai.margin_free, ai.margin_level, ai.margin_mode, ai.trade_mode), flush=True)
+          print("LEV_TERMINAL trade_allowed=%s connected=%s" % (ti.trade_allowed, ti.connected), flush=True)
+          names = sorted([s.name for s in (mt5.symbols_get() or [])])
+          print("LEV_SYMBOL_COUNT", len(names), flush=True)
+          hits = [n for n in names if any(k in n.upper() for k in ("OIL", "BRENT", "WTI", "XTI", "XBR", "XAU", "XAG", "GOLD"))]
+          print("LEV_COMMODITY_NAMES", hits, flush=True)
+          wanted = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XTIUSD", "USOIL", "UKOIL", "XBRUSD"]
+          def resolve(w):
+              if w in names:
+                  return w
+              cands = [n for n in names if n.upper().startswith(w.upper()) and n.upper()[len(w):].isalpha() and len(n) <= len(w) + 3]
+              if not cands:
+                  cands = [n for n in names if n.upper() == w.upper()]
+              return cands[0] if cands else None
+          acc_cur = ai.currency
+          for w in wanted:
+              sym = resolve(w)
+              if not sym:
+                  print("LEV_MISSING %s reason=not-on-server" % w, flush=True)
+                  continue
+              mt5.symbol_select(sym, True)
+              time.sleep(1)
+              si = mt5.symbol_info(sym); tk = mt5.symbol_info_tick(sym)
+              if si is None or tk is None:
+                  print("LEV_FAIL %s reason=no symbol_info/tick err=%s" % (sym, mt5.last_error()), flush=True)
+                  continue
+              ask = tk.ask or tk.bid
+              contract = float(si.trade_contract_size)
+              mi = float(getattr(si, "margin_initial", 0) or 0)
+              mm = float(getattr(si, "margin_maintenance", 0) or 0)
+              up = sym.upper()
+              if up.startswith("USD"):
+                  notional = contract * 1.0
+              elif up.endswith("USD") or si.currency_profit == acc_cur:
+                  notional = contract * ask
+              else:
+                  notional = contract * ask
+              row = dict(wanted=w, symbol=sym, contract=contract, margin_initial=mi, margin_maintenance=mm,
+                         volume_min=float(si.volume_min), trade_mode=int(si.trade_mode),
+                         currency_margin=si.currency_margin, currency_profit=si.currency_profit,
+                         bid=tk.bid, ask=tk.ask, notional_usd=round(notional, 2))
+              for lot in (0.01,):
+                  m = mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, sym, lot, ask)
+                  row["calc_margin_%s" % lot] = m
+                  if m and m > 0:
+                      row["leverage_from_margin_%s" % lot] = round(notional * lot / float(m), 1)
+                  else:
+                      row["leverage_from_margin_%s" % lot] = None
+                  row["calc_margin_err_%s" % lot] = str(mt5.last_error()) if not m else ""
+              if mi > 0:
+                  row["leverage_from_margin_initial"] = round(1.0 / mi, 1) if mi < 1 else round(contract / mi, 1)
+              print("LEV_ROW " + json.dumps(row, default=str), flush=True)
+          print("LEV_DONE", flush=True)
+          mt5.shutdown()
+          '@ | Out-File -Encoding utf8 levprobe.py
+          python levprobe.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
