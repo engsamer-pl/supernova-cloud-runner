@@ -701,6 +701,14 @@ def pairs_state(bot, now=None):
     return rows
 
 
+def _cairo_src(bot):
+    """Which Cairo offset path the bot itself will use on this host."""
+    try:
+        return str(bot.cairo_dst_source())
+    except Exception as e:
+        return "unreadable (%s)" % e
+
+
 def login_mt5():
     import MetaTrader5 as mt5
     path = os.environ.get("MT5_PATH") or None
@@ -832,6 +840,7 @@ def main():
         "BOT_NAME %s" % _BOT["name"],
         "BOT_MD5 %s" % _BOT["md5"],
         "QUOTES_READY %d/%d" % (_qr, _qn),
+        "CAIRO_DST %s" % _cairo_src(bot),
         "MODE read_only=%s approval_required=%s" % (READ_ONLY, os.environ.get("APPROVAL_REQUIRED", "true")),
         "ACCOUNT login=%s server=%s currency=%s balance=%.2f equity=%.2f leverage=%s" % (
             info.login, info.server, info.currency, info.balance, info.equity, info.leverage),
