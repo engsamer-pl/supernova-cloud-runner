@@ -85,7 +85,7 @@ jobs:
           MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
           MT5_SERVER: ${{ secrets.MT5_SERVER }}
           DASH_PUSH: ${{ secrets.DASH_PUSH }}
-          SESSION_MAX_MIN: '12'
+          SESSION_MAX_MIN: '345'
         run: python runner/session.py
 
       - name: Remove bot code and logs
