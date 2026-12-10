@@ -20,7 +20,18 @@ jobs:
           ls -la /tmp/botsrc
           echo "BOT_FILE_BYTES $(wc -c < /tmp/botsrc/SuperNova82.py)"
           echo "BOT_FILE_LINES $(wc -l < /tmp/botsrc/SuperNova82.py)"
-          echo "BOT_FILE_MD5 $(md5sum /tmp/botsrc/SuperNova82.py | cut -d' ' -f1)"
+          MD5=$(md5sum /tmp/botsrc/SuperNova82.py | cut -d' ' -f1)
+          BYTES=$(wc -c < /tmp/botsrc/SuperNova82.py)
+          LINES=$(wc -l < /tmp/botsrc/SuperNova82.py)
+          NAME=$(grep -m1 '^BOT_NAME' /tmp/botsrc/SuperNova82.py)
+          {
+            echo "BOT_FILE_MD5 $MD5"
+            echo "BOT_FILE_BYTES $BYTES"
+            echo "BOT_FILE_LINES $LINES"
+            echo "BOT_NAME $NAME"
+            echo "BOT_FILE_HEAD $(head -1 /tmp/botsrc/SuperNova82.py | cut -c1-120)"
+            echo "BOT_CHECKED_AT $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "BOT_NAME $(grep -m1 '^BOT_NAME' /tmp/botsrc/SuperNova82.py)"
           echo "BOT_VERSION_LINE $(head -1 /tmp/botsrc/SuperNova82.py | cut -c1-90)"
           rm -f ~/.ssh/botkey
