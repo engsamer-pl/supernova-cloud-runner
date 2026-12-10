@@ -84,6 +84,7 @@ jobs:
           MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
           MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
           MT5_SERVER: ${{ secrets.MT5_SERVER }}
+          DASH_PUSH: ${{ secrets.DASH_PUSH }}
           SESSION_MAX_MIN: '12'
         run: python runner/session.py
 

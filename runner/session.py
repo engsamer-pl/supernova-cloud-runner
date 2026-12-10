@@ -35,6 +35,11 @@ GAPS = os.path.join(STATE_DIR, "gaps.csv")
 SESSION_LOG = os.path.join(ROOT, "session_stdout.log")
 STATUS = os.path.join(STATE_DIR, "status.json")
 CONTROL = os.path.join(STATE_DIR, "control.json")
+DASH_PUSH = os.environ.get("DASH_PUSH", "").strip()
+DASH_PARTS = DASH_PUSH.split()
+DASH_URL = DASH_PARTS[0].rstrip("/") if DASH_PARTS else ""
+DASH_KEY = DASH_PARTS[1] if len(DASH_PARTS) > 1 else ""
+_DASH = {"push_at": 0.0, "ctl_at": 0.0, "ctl": ""}
 LOCK = os.path.join(STATE_DIR, "session.lock.json")
 APPROVAL = os.path.join(STATE_DIR, "approval.json")
 SESSION_ID = os.environ.get("GITHUB_RUN_ID") or str(int(time.time()))
@@ -71,7 +76,7 @@ def status_snapshot(mt5, extra=None):
         ai = mt5.account_info()
         if ai:
             masked = ("*" * max(0, len(str(ai.login)) - 3)) + str(ai.login)[-3:]
-            snap["account"] = {"login_masked": masked, "server": ai.server, "currency": ai.currency,
+            snap["account"] = {"login": str(ai.login), "login_masked": masked, "server": ai.server, "currency": ai.currency,
                                "balance": round(ai.balance, 2), "equity": round(ai.equity, 2),
                                "margin_free": round(ai.margin_free, 2), "leverage": ai.leverage}
         pos = mt5.positions_get() or []
@@ -95,14 +100,53 @@ def status_snapshot(mt5, extra=None):
     return snap
 
 
-def write_status(mt5, extra=None):
+def dash_call(path, method="GET", payload=None):
+    """Talk to the dashboard app. Never raises: returns None when it is unreachable."""
+    if not DASH_URL:
+        return None
+    import urllib.request
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(DASH_URL + path, data=body, method=method,
+                                 headers={"Content-Type": "application/json", "x-key": DASH_KEY})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def write_status(mt5, extra=None, force_push=False):
+    snap = None
     try:
-        write_json(STATUS, status_snapshot(mt5, extra))
+        snap = status_snapshot(mt5, extra)
+        write_json(STATUS, snap)
     except Exception as e:
         say("STATUS WRITE FAILED %s" % e)
+    if snap is None or not DASH_URL:
+        return
+    now = time.time()
+    if not force_push and now - _DASH["push_at"] < 60:
+        return
+    _DASH["push_at"] = now
+    try:
+        dash_call("/ingest", "POST", snap)
+    except Exception as e:
+        say("DASH PUSH FAILED %s" % e)
 
 
 def check_control():
+    now = time.time()
+    if DASH_URL and now - _DASH["ctl_at"] >= 20:
+        _DASH["ctl_at"] = now
+        try:
+            c = dash_call("/control") or {}
+            if c.get("updated_at"):
+                d = str(c.get("desired", "")).lower()
+                if d in ("run", "stop"):
+                    if d != _DASH["ctl"]:
+                        say("DASH CONTROL %s at %s" % (d, c.get("updated_at")))
+                    _DASH["ctl"] = d
+        except Exception as e:
+            say("DASH CONTROL unreachable %s" % e)
+    if _DASH["ctl"]:
+        return _DASH["ctl"]
     c = read_json(CONTROL, {})
     return str(c.get("desired", "")).lower()
 
@@ -356,6 +400,7 @@ def main():
             f.write(stamp() + "\n")
         say("SESSION_END %s reason=%s uptime_min=%.1f" % (
             stamp(), exit_reason, (utc() - started).total_seconds() / 60.0))
+        write_status(None, {"state": "stopped", "exit_reason": exit_reason}, force_push=True)
         try:
             write_json(LOCK, {})
         except Exception:
