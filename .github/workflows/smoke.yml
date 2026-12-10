@@ -10,21 +10,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache Exness MT5 terminal
+      - name: Cache MT5 terminal
         id: cache-mt5
         uses: actions/cache@v4
         with:
           path: |
             C:\Program Files\MetaTrader 5 EXNESS
             C:\Program Files\MetaTrader 5
-          key: exness-mt5-v2
+          key: mq-mt5-v3
 
-      - name: Install Exness MetaTrader 5 (official build)
+      - name: Install MetaTrader 5 terminal
         if: steps.cache-mt5.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $url = "https://download.terminal.free/cdn/web/exness.technologies.ltd/mt5/exness5setup.exe"
+          $url = "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
           $dst = "$env:RUNNER_TEMP\exness5setup.exe"
           Invoke-WebRequest -Uri $url -OutFile $dst
           "INSTALLER_URL $url" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
