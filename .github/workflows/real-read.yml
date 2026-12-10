@@ -57,7 +57,17 @@ jobs:
                             "margin_free": ai.margin_free, "margin_mode": ai.margin_mode, "trade_mode": ai.trade_mode}
           print("REAL_ACCOUNT " + json.dumps(out["account"]), flush=True)
           out["prices"] = {}
-          for s in ("EURUSDm", "XAUUSDm"):
+          names = [x.name for x in (mt5.symbols_get() or [])]
+          def pick(base):
+              for cand in (base, base + "c", base + "m", base + "C"):
+                  if cand in names:
+                      return cand
+              return None
+          for base in ("EURUSD", "XAUUSD", "BTCUSD", "USOIL"):
+              s = pick(base)
+              if not s:
+                  out["prices"][base] = "missing"
+                  continue
               mt5.symbol_select(s, True); time.sleep(1)
               t = mt5.symbol_info_tick(s); si = mt5.symbol_info(s)
               if t and si:
@@ -82,7 +92,8 @@ jobs:
           # lot arithmetic on this account's own contract size and currency
           chk = {}
           try:
-              si = mt5.symbol_info("EURUSDm"); t = mt5.symbol_info_tick("EURUSDm")
+              _n = pick("EURUSD")
+              si = mt5.symbol_info(_n); t = mt5.symbol_info_tick(_n)
               contract = float(si.trade_contract_size); cur = ai.currency
               cent = 100.0 if (len(cur) == 3 and cur.upper().endswith("C")) else 1.0
               sl = 0.0020
@@ -95,7 +106,8 @@ jobs:
                      "balance": ai.balance, "risk_0_2pct_account": round(risk_money, 2),
                      "lot": round(lot, 4), "lot_floor_check_loss_at_0_01": round(loss_per_lot_acc * 0.01, 2),
                      "tick_value": si.trade_tick_value, "tick_size": si.trade_tick_size,
-                     "order_calc_margin_0_01": mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, "EURUSDm", 0.01, t.ask if t else 0)}
+                     "symbol": _n,
+                     "order_calc_margin_0_01": mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, _n, 0.01, t.ask if t else 0)}
               out["lot_check"] = chk
               print("REAL_LOTCHECK " + json.dumps(chk), flush=True)
           except Exception as e:
