@@ -570,6 +570,17 @@ def apply_symbol_suffix(mt5, bot):
         say("SYMBOL MAP applied to bot.PAIRS")
 
 
+def step_summary(lines):
+    p = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not p:
+        return
+    try:
+        with open(p, "a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
+
+
 def wait_quotes(mt5, bot, timeout=120):
     """Select every pair and wait for live quotes, so the bot's leverage gate sees real prices."""
     names = sorted(set([x for x in getattr(bot, "PAIRS", [])] +
@@ -726,6 +737,17 @@ def main():
     _GATE["bot"] = bot
     _BOT["name"] = getattr(bot, "BOT_NAME", None)
     say("BOT_LOADED name=%s md5=%s" % (_BOT["name"], _BOT["md5"]))
+    key = [
+        "BOT_NAME %s" % _BOT["name"],
+        "BOT_MD5 %s" % _BOT["md5"],
+        "MODE read_only=%s approval_required=%s" % (READ_ONLY, os.environ.get("APPROVAL_REQUIRED", "true")),
+        "ACCOUNT login=%s server=%s currency=%s balance=%.2f equity=%.2f leverage=%s" % (
+            info.login, info.server, info.currency, info.balance, info.equity, info.leverage),
+        "SESSION_START %s max_min=%s" % (stamp(started), MAX_MIN),
+    ]
+    for line in key:
+        say("SESSION_KEY " + line)
+    step_summary(["### SESSION_KEY"] + ["- `%s`" % x for x in key])
     write_status(mt5, {"session_started_at": stamp(started)}, force_push=True)
 
     bot.time = Clock(time, deadline, mt5, stamp(started))
