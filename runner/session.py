@@ -940,6 +940,10 @@ def main():
     ]
     try:
         _PAIRS_CACHE[0] = pairs_state(bot)
+        _ps = _PAIRS_CACHE[0]
+        say("PAIRS STATE rows=%d active=%d unknown=%s" % (
+            len(_ps), sum(1 for r in _ps if r.get("state") == "active"),
+            [r["pair"] for r in _ps if r.get("state") == "unknown"]))
     except Exception as e:
         say("PAIRS STATE failed %s" % e)
     _KEY[:] = key
