@@ -614,7 +614,7 @@ def wait_quotes(mt5, bot, timeout=120):
     missing = [n for n in names if n not in ready]
     if missing:
         say("QUOTES MISSING %s" % missing[:8])
-    return len(ready)
+    return len(ready), len(names)
 
 
 def login_mt5():
@@ -739,7 +739,7 @@ def main():
         os.path.exists(STATE_MAIN), os.path.exists(STATE_BAK), os.path.exists(BURST_STATE)))
 
     apply_symbol_suffix(mt5, bot)
-    wait_quotes(mt5, bot)
+    _qr, _qn = wait_quotes(mt5, bot)
 
     _GATE["bot"] = bot
     _BOT["name"] = getattr(bot, "BOT_NAME", None)
@@ -747,6 +747,7 @@ def main():
     key = [
         "BOT_NAME %s" % _BOT["name"],
         "BOT_MD5 %s" % _BOT["md5"],
+        "QUOTES_READY %d/%d" % (_qr, _qn),
         "MODE read_only=%s approval_required=%s" % (READ_ONLY, os.environ.get("APPROVAL_REQUIRED", "true")),
         "ACCOUNT login=%s server=%s currency=%s balance=%.2f equity=%.2f leverage=%s" % (
             info.login, info.server, info.currency, info.balance, info.equity, info.leverage),
