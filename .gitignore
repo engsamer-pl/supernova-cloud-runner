@@ -2,3 +2,8 @@ runner/SuperNova8*.py
 *.log
 mt5/
 state/*_log.txt
+state/status.json
+state/lev_probe.json
+state/runtime.json.tmp
+session_stdout.log
+docs/
