@@ -38,7 +38,7 @@ jobs:
         shell: pwsh
         run: |
           $exe = $null
-          foreach ($c in @("C:\Program Files\MetaTrader 5","C:\Program Files\Exness MetaTrader 5","C:\Program Files (x86)\MetaTrader 5")) {
+          foreach ($c in @("C:\Program Files\MetaTrader 5 EXNESS","C:\Program Files\MetaTrader 5","C:\Program Files\Exness MetaTrader 5","C:\Program Files (x86)\MetaTrader 5")) {
             $t = Join-Path $c "terminal64.exe"
             if (Test-Path $t) { $exe = $t; break }
           }

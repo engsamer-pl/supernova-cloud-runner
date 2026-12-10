@@ -110,9 +110,9 @@ def measure_gap(start):
 def login_mt5():
     import MetaTrader5 as mt5
     path = os.environ.get("MT5_PATH") or None
-    for attempt in range(1, 6):
-        ok = mt5.initialize(path, login=LOGIN, password=PASSWORD, server=SERVER, timeout=120000) if path else \
-            mt5.initialize(login=LOGIN, password=PASSWORD, server=SERVER, timeout=120000)
+    for attempt in range(1, 9):
+        ok = mt5.initialize(path, login=LOGIN, password=PASSWORD, server=SERVER, timeout=30000) if path else \
+            mt5.initialize(login=LOGIN, password=PASSWORD, server=SERVER, timeout=30000)
         say("MT5 initialize attempt %d -> %s (last_error %s)" % (attempt, ok, mt5.last_error()))
         if ok:
             for _ in range(30):

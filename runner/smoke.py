@@ -51,13 +51,13 @@ def start_terminal():
 
 def try_init(**kw):
     last = None
-    for attempt in range(1, 7):
-        ok = mt5.initialize(PATH, timeout=180000, **kw) if PATH else mt5.initialize(timeout=180000, **kw)
+    for attempt in range(1, 9):
+        ok = mt5.initialize(PATH, timeout=30000, **kw) if PATH else mt5.initialize(timeout=30000, **kw)
         last = mt5.last_error()
         note("INIT attempt=%d ok=%s last_error=%s procs=%s" % (attempt, ok, last, procs()))
         if ok:
             return True
-        time.sleep(15)
+        time.sleep(12)
     return False
 
 
