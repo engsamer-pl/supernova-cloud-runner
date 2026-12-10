@@ -56,3 +56,36 @@ jobs:
               mt5.shutdown()
           '@ | Out-File -Encoding utf8 exattach.py
           python exattach.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Probe symbols and trading state (read only)
+        shell: pwsh
+        env:
+          EX_LOGIN: ${{ secrets.EX_LOGIN }}
+          EX_PASSWORD: ${{ secrets.EX_PASSWORD }}
+          EX_SERVER: ${{ secrets.EX_SERVER }}
+        run: |
+          @'
+          import os, time, MetaTrader5 as mt5
+          p = os.environ["MT5_PATH"]
+          ok = mt5.initialize(p, login=int(os.environ["EX_LOGIN"]), password=os.environ["EX_PASSWORD"],
+                              server=os.environ["EX_SERVER"], timeout=180000)
+          print("EX2_ATTACH ok=%s" % ok, flush=True)
+          if not ok:
+              raise SystemExit(0)
+          ai = mt5.account_info(); ti = mt5.terminal_info()
+          print("EX2_ACCOUNT trade_mode=%s margin_mode=%s leverage=%s" % (ai.trade_mode, ai.margin_mode, ai.leverage), flush=True)
+          print("EX2_TERMINAL trade_allowed=%s connected=%s" % (ti.trade_allowed, ti.connected), flush=True)
+          names = [s.name for s in (mt5.symbols_get() or [])]
+          cand = [n for n in names if "EURUSD" in n.upper()][:10]
+          print("EX2_EURUSD_CANDIDATES", cand, flush=True)
+          print("EX2_SYMBOL_COUNT", len(names), flush=True)
+          for n in cand[:3]:
+              sel = mt5.symbol_select(n, True)
+              time.sleep(2)
+              t = mt5.symbol_info_tick(n)
+              si = mt5.symbol_info(n)
+              print("EX2_SYMBOL %s select=%s visible=%s trade_mode=%s vmin=%s tick=%s" % (
+                  n, sel, getattr(si, "visible", None), getattr(si, "trade_mode", None),
+                  getattr(si, "volume_min", None), (t.bid, t.ask) if t else None), flush=True)
+          mt5.shutdown()
+          '@ | Out-File -Encoding utf8 exprobe.py
+          python exprobe.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
