@@ -1,0 +1,90 @@
+name: preflight
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/preflight.yml"
+jobs:
+  preflight:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install python deps
+        run: python -m pip install --upgrade pip MetaTrader5
+      - name: Install MT5 terminal
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:RUNNER_TEMP "mt5setup.exe"
+          Invoke-WebRequest -Uri "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe" -OutFile $dst
+          Start-Process -FilePath $dst -ArgumentList "/auto" -Wait
+          Start-Sleep -Seconds 5
+      - name: Copy the terminal into the app folder (portable)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem "C:\Program Files" -Recurse -Filter terminal64.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          if (-not $exe) { throw "terminal not found" }
+          $app = Join-Path $env:GITHUB_WORKSPACE "mt5"
+          New-Item -ItemType Directory -Path $app | Out-Null
+          Copy-Item -Path (Join-Path (Split-Path $exe -Parent) "*") -Destination $app -Recurse -Force
+          $exe2 = Join-Path $app "terminal64.exe"
+          "MT5_PATH=$exe2" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "PF_TERMINAL_COPIED $exe2" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - name: Fetch the bot (private) and hash it
+        shell: pwsh
+        env:
+          BOT_KEY_B64: ${{ secrets.BOT_KEY_B64 }}
+        run: |
+          $kf = Join-Path $env:RUNNER_TEMP "botkey"
+          [IO.File]::WriteAllBytes($kf, [Convert]::FromBase64String($env:BOT_KEY_B64))
+          $kh = Join-Path $env:RUNNER_TEMP "known_hosts"
+          $env:GIT_SSH_COMMAND = "ssh -i `"$kf`" -o StrictHostKeyChecking=no -o UserKnownHostsFile=`"$kh`""
+          git clone --depth 1 git@github.com:engsamer-pl/supernova-bot.git (Join-Path $env:RUNNER_TEMP "botsrc")
+          New-Item -ItemType Directory -Path "runner" -Force | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP "botsrc\SuperNova82.py") "runner\SuperNova82.py" -Force
+          $md5 = (Get-FileHash "runner\SuperNova82.py" -Algorithm MD5).Hash.ToLower()
+          "PF_BOT_MD5 $md5" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP "botsrc")
+      - name: Portable launch, attach, import the bot (no loop, no orders)
+        shell: pwsh
+        env:
+          MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
+          MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+          MT5_SERVER: ${{ secrets.MT5_SERVER }}
+        run: |
+          @'
+          import os, subprocess, time, hashlib, importlib.util, MetaTrader5 as mt5
+          root = os.getcwd()
+          exe = os.environ["MT5_PATH"]
+          ini = os.path.join(os.environ["RUNNER_TEMP"], "sn_start.ini")
+          with open(ini, "w", encoding="utf-8") as f:
+              f.write("[Common]\nLogin=%s\nPassword=%s\nServer=%s\n[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=1\n"
+                      % (os.environ["MT5_LOGIN"], os.environ["MT5_PASSWORD"], os.environ["MT5_SERVER"]))
+          subprocess.Popen([exe, "/portable", "/config:" + ini], close_fds=True)
+          print("PF_LAUNCH portable", flush=True)
+          time.sleep(35)
+          try:
+              os.remove(ini)
+          except Exception:
+              pass
+          ok = mt5.initialize(exe, timeout=120000)
+          print("PF_ATTACH ok=%s err=%s" % (ok, mt5.last_error()), flush=True)
+          if ok:
+              ti = mt5.terminal_info()
+              print("PF_TERMINAL trade_allowed=%s connected=%s datapath=%s" % (ti.trade_allowed, ti.connected, ti.data_path), flush=True)
+              mt5.shutdown()
+          bot_path = os.path.join(root, "runner", "SuperNova82.py")
+          print("PF_BOT_MD5", hashlib.md5(open(bot_path, "rb").read()).hexdigest(), flush=True)
+          spec = importlib.util.spec_from_file_location("supernova82", bot_path)
+          bot = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(bot)
+          print("PF_BOT_IMPORT name=%s pairs=%d scan_only=%s pair_day_min=%s" % (
+              bot.BOT_NAME, len(bot.PAIRS), sorted(bot.SCAN_ONLY_PAIRS), bot.PAIR_DAY_MIN_TRADES), flush=True)
+          print("PF_BOT_FILES state=%s bak=%s burst=%s log=%s" % (
+              os.path.basename(bot.STATE_FILE), os.path.basename(bot.STATE_BAK),
+              os.path.basename(bot.BURST_STATE_FILE), os.path.basename(bot.LOG_FILE)), flush=True)
+          '@ | Out-File -Encoding utf8 preflight.py
+          python preflight.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY

@@ -302,7 +302,7 @@ def launch_terminal_with_algo(path):
             f.write("[Common]\nLogin=%d\nPassword=%s\nServer=%s\n[Experts]\nEnabled=1\nAllowLiveTrading=1\nAllowDllImport=1\n"
                     % (LOGIN, PASSWORD, SERVER))
         exe = path if path.lower().endswith("terminal64.exe") else os.path.join(path, "terminal64.exe")
-        subprocess.Popen([exe, "/config:" + ini], close_fds=True)
+        subprocess.Popen([exe, "/portable", "/config:" + ini], close_fds=True)
         say("TERMINAL LAUNCHED with algo trading config")
         time.sleep(25)
     except Exception as e:
@@ -440,7 +440,7 @@ def main():
     bot.STATE_FILE = STATE_MAIN
     bot.STATE_BAK = STATE_BAK
     bot.BURST_STATE_FILE = BURST_STATE
-    bot.LOG_FILE = os.path.join(ROOT, "bot_stdout.log")
+    bot.LOG_FILE = os.path.join(STATE_DIR, "SuperNova82_log.txt")
 
     runtime = read_json(RUNTIME, {})
     if not runtime:

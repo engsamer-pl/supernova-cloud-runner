@@ -52,7 +52,14 @@ jobs:
             if ($f) { $exe = $f.FullName }
           }
           if (-not $exe) { throw "terminal64.exe not found after install" }
+          # portable: the whole terminal lives inside the app folder, its data next to the exe
+          $app = Join-Path $env:GITHUB_WORKSPACE "mt5"
+          if (Test-Path $app) { Remove-Item -Recurse -Force $app }
+          New-Item -ItemType Directory -Path $app | Out-Null
+          Copy-Item -Path (Join-Path (Split-Path $exe -Parent) "*") -Destination $app -Recurse -Force
+          $exe = Join-Path $app "terminal64.exe"
           "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "MT5_PORTABLE_APP $exe"
 
       - name: Fetch bot code (private, removed at end of job)
         shell: pwsh

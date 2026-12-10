@@ -1,2 +1,4 @@
-runner/SuperNova80.py
+runner/SuperNova8*.py
 *.log
+mt5/
+state/*_log.txt
