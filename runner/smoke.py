@@ -1,11 +1,12 @@
-"""Bridge smoke test.
+"""Bridge smoke test for the Exness MT5 build.
 
-Stage 1 proves the Exness MT5 terminal starts and stays up on the runner.
+Stage 1 tries a small matrix of ways to attach to the terminal and prints what
+the terminal window and process look like at each step, so a failure says why.
 Stage 2 logs in and reads the account, symbols and a live tick.
-No credentials are printed.
 """
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ import MetaTrader5 as mt5
 
 PATH = os.environ.get("MT5_PATH") or None
 SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY")
+ALT = r"C:\Program Files\MetaTrader 5"
 
 
 def utc():
@@ -31,44 +33,65 @@ def note(line):
             pass
 
 
-def procs():
+def ps(cmd):
     try:
-        out = subprocess.check_output(["tasklist"], text=True, errors="replace")
-        return [l.split()[0] for l in out.splitlines() if "terminal" in l.lower()]
+        return subprocess.check_output(["powershell", "-NoProfile", "-Command", cmd],
+                                       text=True, errors="replace", timeout=60).strip()
     except Exception as e:
-        return ["tasklist failed: %s" % e]
+        return "ps error %s" % e
 
 
-def start_terminal():
-    if not PATH:
-        return
+def window_info():
+    return ps("Get-Process terminal64 -ErrorAction SilentlyContinue | "
+              "Select-Object Id,MainWindowTitle,Path | Format-List | Out-String")
+
+
+def kill_terminal():
+    ps("Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force")
+    time.sleep(5)
+
+
+def attempt(label, **kw):
+    ok = False
     try:
-        subprocess.Popen([PATH])
-        note("LAUNCH spawned %s" % PATH)
+        ok = mt5.initialize(PATH, timeout=60000, **kw) if PATH else mt5.initialize(timeout=60000, **kw)
     except Exception as e:
-        note("LAUNCH failed %s" % e)
-
-
-def try_init(**kw):
-    last = None
-    for attempt in range(1, 9):
-        ok = mt5.initialize(PATH, timeout=30000, **kw) if PATH else mt5.initialize(timeout=30000, **kw)
-        last = mt5.last_error()
-        note("INIT attempt=%d ok=%s last_error=%s procs=%s" % (attempt, ok, last, procs()))
-        if ok:
-            return True
-        time.sleep(12)
-    return False
+        note("ATTEMPT %s raised %s" % (label, e))
+        return False
+    note("ATTEMPT %s ok=%s last_error=%s" % (label, ok, mt5.last_error()))
+    if not ok:
+        note("WINDOW %s :: %s" % (label, window_info().replace("\n", " | ")[:400]))
+        time.sleep(8)
+    return ok
 
 
 def main():
     note("SMOKE_START %s python %s pkg %s path=%s" % (
         utc(), sys.version.split()[0], mt5.__version__, PATH))
-    start_terminal()
-    time.sleep(20)
+    if PATH and os.path.exists(PATH):
+        note("EXE %s version=%s" % (PATH, ps("(Get-Item '%s').VersionInfo.FileVersion" % PATH)))
 
-    if not try_init():
-        note("SMOKE_FAIL terminal did not start")
+    ok = attempt("A_plain_path")
+    if not ok:
+        ok = attempt("B_portable", portable=True)
+    if not ok:
+        kill_terminal()
+        ok = attempt("C_launch_portable_then_plain")
+        if not ok:
+            note("WINDOW_AFTER_LAUNCH :: %s" % window_info().replace("\n", " | ")[:400])
+    if not ok and PATH:
+        # last resort: mirror the install where the package expects it
+        try:
+            if not os.path.exists(ALT):
+                shutil.copytree(os.path.dirname(PATH), ALT, dirs_exist_ok=True)
+                note("COPIED install to %s" % ALT)
+            kill_terminal()
+            ok = attempt("D_copy_default_path")
+        except Exception as e:
+            note("COPY failed %s" % e)
+
+    if not ok:
+        note("SMOKE_FAIL terminal did not attach")
         for d in glob.glob(os.path.join(os.environ.get("APPDATA", ""), "MetaQuotes", "Terminal", "*")):
             note("APPDATA_DIR %s" % d)
         return 1
@@ -87,7 +110,15 @@ def main():
         note("STAGE2_SKIPPED no credentials in secrets")
         return 0
 
-    if not try_init(login=int(login), password=password, server=server):
+    ok = False
+    for attempt_no in range(1, 6):
+        ok = mt5.initialize(PATH, login=int(login), password=password, server=server, timeout=60000) if PATH else \
+            mt5.initialize(login=int(login), password=password, server=server, timeout=60000)
+        note("STAGE2_INIT attempt=%d ok=%s last_error=%s" % (attempt_no, ok, mt5.last_error()))
+        if ok:
+            break
+        time.sleep(10)
+    if not ok:
         note("STAGE2_FAIL login rejected or server unknown")
         return 1
 
