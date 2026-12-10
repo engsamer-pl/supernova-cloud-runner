@@ -15,11 +15,23 @@ import json
 import os
 import sys
 import time
+import re
 import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE_DIR = os.path.join(ROOT, os.environ.get("STATE_DIR", "state"))
-BOT_PATH = os.path.join(ROOT, "runner", "SuperNova82.py")
+def _find_bot():
+    d = os.path.join(ROOT, "runner")
+    cands = []
+    for n in os.listdir(d):
+        m = re.match(r"SuperNova(\d+)\.py$", n)
+        if m:
+            cands.append((int(m.group(1)), os.path.join(d, n)))
+    if not cands:
+        return os.path.join(d, "SuperNova82.py")
+    return sorted(cands)[-1][1]
+
+BOT_PATH = _find_bot()
 MAX_MIN = float(os.environ.get("SESSION_MAX_MIN", "345"))
 LOGIN = int(os.environ["MT5_LOGIN"])
 PASSWORD = os.environ["MT5_PASSWORD"]
