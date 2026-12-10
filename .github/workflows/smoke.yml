@@ -1,0 +1,70 @@
+name: smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Exness MT5 terminal
+        id: cache-mt5
+        uses: actions/cache@v4
+        with:
+          path: C:\Program Files\MetaTrader 5
+          key: exness-mt5-v1
+
+      - name: Install Exness MetaTrader 5 (official build)
+        if: steps.cache-mt5.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://download.terminal.free/cdn/web/exness.technologies.ltd/mt5/exness5setup.exe"
+          $dst = "$env:RUNNER_TEMP\exness5setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile $dst
+          "INSTALLER_URL $url" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "INSTALLER_BYTES $((Get-Item $dst).Length)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "INSTALLER_SHA256 $((Get-FileHash $dst -Algorithm SHA256).Hash)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          $p = Start-Process -FilePath $dst -ArgumentList "/auto" -PassThru -Wait
+          "INSTALLER_EXIT $($p.ExitCode)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Start-Sleep -Seconds 5
+
+      - name: Locate terminal
+        shell: pwsh
+        run: |
+          $exe = $null
+          foreach ($c in @("C:\Program Files\MetaTrader 5","C:\Program Files\Exness MetaTrader 5","C:\Program Files (x86)\MetaTrader 5")) {
+            $t = Join-Path $c "terminal64.exe"
+            if (Test-Path $t) { $exe = $t; break }
+          }
+          if (-not $exe) {
+            $f = Get-ChildItem "C:\Program Files" -Recurse -Filter terminal64.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($f) { $exe = $f.FullName }
+          }
+          if (-not $exe) { throw "terminal64.exe not found after install" }
+          "TERMINAL_EXE $exe" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $dir = Split-Path $exe -Parent
+          "--- install dir (first 25) ---"
+          Get-ChildItem $dir | Select-Object -First 25 -Expand Name
+          foreach ($n in @("servers.dat","config")) {
+            $pp = Join-Path $dir $n
+            if (Test-Path $pp) { "PRESENT $n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install python deps
+        run: python -m pip install --upgrade pip MetaTrader5
+
+      - name: Run smoke test
+        env:
+          MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
+          MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+          MT5_SERVER: ${{ secrets.MT5_SERVER }}
+        run: python runner/smoke.py

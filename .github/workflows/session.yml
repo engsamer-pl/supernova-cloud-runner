@@ -1,0 +1,116 @@
+name: session
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+
+concurrency:
+  group: supernova-session
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  session:
+    runs-on: windows-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Exness MT5 terminal
+        id: cache-mt5
+        uses: actions/cache@v4
+        with:
+          path: C:\Program Files\MetaTrader 5
+          key: exness-mt5-v1
+
+      - name: Install Exness MetaTrader 5 (official build)
+        if: steps.cache-mt5.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://download.terminal.free/cdn/web/exness.technologies.ltd/mt5/exness5setup.exe"
+          $dst = "$env:RUNNER_TEMP\exness5setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile $dst
+          $p = Start-Process -FilePath $dst -ArgumentList "/auto" -PassThru -Wait
+          Write-Host "installer exit: $($p.ExitCode)"
+          Start-Sleep -Seconds 5
+
+      - name: Locate terminal
+        shell: pwsh
+        run: |
+          $exe = $null
+          foreach ($c in @("C:\Program Files\MetaTrader 5","C:\Program Files\Exness MetaTrader 5","C:\Program Files (x86)\MetaTrader 5")) {
+            $t = Join-Path $c "terminal64.exe"
+            if (Test-Path $t) { $exe = $t; break }
+          }
+          if (-not $exe) {
+            $f = Get-ChildItem "C:\Program Files" -Recurse -Filter terminal64.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($f) { $exe = $f.FullName }
+          }
+          if (-not $exe) { throw "terminal64.exe not found after install" }
+          "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Fetch bot code (private, removed at end of job)
+        shell: pwsh
+        env:
+          BOT_SSH_KEY: ${{ secrets.BOT_SSH_KEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:BOT_SSH_KEY) { throw "BOT_SSH_KEY secret is missing" }
+          $kf = Join-Path $env:RUNNER_TEMP "botkey"
+          Set-Content -Path $kf -Value $env:BOT_SSH_KEY -NoNewline -Encoding ascii
+          $kh = Join-Path $env:RUNNER_TEMP "known_hosts"
+          $env:GIT_SSH_COMMAND = "ssh -i `"$kf`" -o StrictHostKeyChecking=no -o UserKnownHostsFile=`"$kh`""
+          git clone --depth 1 git@github.com:engsamer-pl/supernova-bot.git (Join-Path $env:RUNNER_TEMP "botsrc")
+          Copy-Item (Join-Path $env:RUNNER_TEMP "botsrc\SuperNova80.py") "runner\SuperNova80.py" -Force
+          Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP "botsrc")
+          Remove-Item -Force $kf
+          Write-Host "BOT_FETCHED bytes=$((Get-Item 'runner\SuperNova80.py').Length)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install python deps
+        run: python -m pip install --upgrade pip MetaTrader5
+
+      - name: Run trading session
+        env:
+          MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
+          MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+          MT5_SERVER: ${{ secrets.MT5_SERVER }}
+          SESSION_MAX_MIN: '345'
+        run: python runner/session.py
+
+      - name: Remove bot code and logs
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item "runner\SuperNova80.py" -Force -ErrorAction SilentlyContinue
+          Remove-Item "bot_stdout.log","session_stdout.log" -Force -ErrorAction SilentlyContinue
+          Get-ChildItem (Join-Path $env:RUNNER_TEMP "") -Filter "*botkey*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          Write-Host "bot code removed"
+
+      - name: Commit state for the next session
+        if: always()
+        shell: pwsh
+        run: |
+          git config user.name "supernova-cloud"
+          git config user.email "actions@users.noreply.github.com"
+          git add state
+          if (git diff --cached --quiet) {
+            Write-Host "no state changes"
+          } else {
+            git commit -m "state $(Get-Date -Format o)"
+            git pull --rebase origin main
+            git push
+          }
+
+      - name: Show last session lines
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path session_stdout.log) { Get-Content session_stdout.log -Tail 60 }
