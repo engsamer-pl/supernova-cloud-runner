@@ -88,7 +88,8 @@ def status_snapshot(mt5, extra=None):
         pos = mt5.positions_get() or []
         snap["open_positions"] = [
             {"ticket": p.ticket, "symbol": p.symbol, "type": "buy" if p.type == 0 else "sell",
-             "volume": p.volume, "price_open": p.price_open, "sl": p.sl, "tp": p.tp,
+             "volume": p.volume, "price_open": p.price_open, "price_current": p.price_current,
+             "sl": p.sl, "tp": p.tp,
              "profit": round(p.profit, 2), "magic": p.magic} for p in pos]
         snap["open_count"] = len(pos)
     except Exception as e:
