@@ -7,3 +7,6 @@ state/lev_probe.json
 state/runtime.json.tmp
 session_stdout.log
 docs/
+state-real/status.json
+state-real/*_log.txt
+state-real/lev_probe.json
