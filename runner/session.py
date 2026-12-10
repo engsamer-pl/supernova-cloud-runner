@@ -46,6 +46,7 @@ SESSION_ID = os.environ.get("GITHUB_RUN_ID") or str(int(time.time()))
 APPROVAL_REQUIRED = os.environ.get("APPROVAL_REQUIRED", "true").lower() != "false"
 MAGIC = 2886
 _BOT = {"name": None, "md5": None, "bytes": None}
+_GATE = {"bot": None}
 _LEV = {"leverage": None, "source": None, "at": None, "last_good_at": None, "fails": 0}
 
 
@@ -217,38 +218,131 @@ def refresh_leverage(mt5):
     return _LEV.get("leverage"), "fallback"
 
 
-def leverage_for_order(mt5, request):
-    """Fresh read for this order; on failure fall back, never block because a read failed."""
-    lev, source = refresh_leverage(mt5)
+def _pair_of_symbol(sym):
+    """Map a broker symbol (EURUSDm) back to the bot's pair name (EURUSD)."""
+    try:
+        _bot = _GATE.get("bot")
+        pairs = [str(x).upper() for x in (getattr(_bot, "PAIRS", None) or [])] if _bot is not None else []
+    except Exception:
+        pairs = []
+    s = str(sym or "").upper()
+    for p in pairs:
+        if s == p or s.startswith(p):
+            return p
+    return s[:-1] if s.endswith("M") else s
+
+
+def live_platform_leverage(mt5, sym, order_type, vol, price):
+    """What Exness's own server says this order needs, right now.
+
+    order_calc_margin is answered by the broker's trade server for this exact
+    symbol, volume and price, so the leverage derived from it is the platform's
+    live figure, not the account setting and not a table.
+    Returns (leverage, margin, error).
+    """
+    try:
+        info = mt5.symbol_info(sym)
+        if info is None:
+            return None, None, "no symbol_info"
+        if not price:
+            t = mt5.symbol_info_tick(sym)
+            price = (t.ask if t and t.ask else (t.bid if t else None))
+        if not price or float(price) <= 0:
+            return None, None, "no price"
+        margin = mt5.order_calc_margin(order_type, sym, float(vol), float(price))
+        if margin is None or float(margin) <= 0:
+            return None, None, "order_calc_margin failed err=%s" % (mt5.last_error(),)
+        contract = float(getattr(info, "trade_contract_size", 0) or 0)
+        up = str(sym).upper()
+        if up.startswith("USD"):
+            notional = contract * float(vol)
+        else:
+            notional = contract * float(vol) * float(price)
+        if notional <= 0:
+            return None, float(margin), "notional unreadable"
+        return float(notional) / float(margin), float(margin), ""
+    except Exception as e:
+        return None, None, "exception %s" % e
+
+
+def _bot_leverage_required(pair):
+    try:
+        _bot = _GATE.get("bot")
+        fn = getattr(_bot, "leverage_required", None)
+        if callable(fn):
+            return float(fn(pair))
+    except Exception:
+        pass
+    return 480.0
+
+
+def _bot_table_leverage(pair):
+    try:
+        _bot = _GATE.get("bot")
+        fn = getattr(_bot, "get_exness_leverage_cap", None)
+        if callable(fn):
+            v = float(fn(pair))
+            if v > 0:
+                return v
+    except Exception:
+        pass
+    return None
+
+
+def preopen_leverage_check(mt5, request):
+    """Gate every opening order on the platform's live leverage. True = go, False = block."""
     sym = request.get("symbol")
     try:
         vol = float(request.get("volume") or 0)
     except Exception:
         vol = 0.0
-    price = request.get("price")
-    if not price:
-        try:
-            t = mt5.symbol_info_tick(sym)
-            price = (t.ask if t and t.ask else (t.bid if t else None))
-        except Exception:
-            price = None
-    margin = None
+    pair = _pair_of_symbol(sym)
+    required = _bot_leverage_required(pair)
+    live, margin, err = live_platform_leverage(mt5, sym, request.get("type"), vol, request.get("price"))
+    acct_lev, acct_src = refresh_leverage(mt5)
     try:
-        margin = mt5.order_calc_margin(request.get("type"), sym, vol, price)
-    except Exception as e:
-        say("LEVERAGE ORDER margin error %s" % e)
-    _LEV["order_margin"] = round(float(margin), 2) if margin is not None else None
-    _LEV["order_symbol"] = sym
-    _LEV["order_volume"] = vol
-    return lev, source, margin
+        acct_lev = float(acct_lev) if acct_lev else None
+    except Exception:
+        acct_lev = None
+    if live is not None:
+        src = "exness"
+        used = min([x for x in (live, acct_lev) if x]) if acct_lev else live
+    else:
+        src = "mt5-fallback"
+        table = _bot_table_leverage(pair)
+        cands = [x for x in (acct_lev, table) if x]
+        used = min(cands) if cands else None
+        say("LEVERAGE SOURCE fallback pair=%s reason=%s using=%s last_good=%s" % (
+            pair, err, used, _LEV.get("last_good_at")))
+    status = "OK" if (used is not None and used >= required) else "BLOCK"
+    _LEV.update({"exness": round(live, 1) if live is not None else None,
+                 "mt5": round(acct_lev, 1) if acct_lev else None,
+                 "used": round(used, 1) if used is not None else None,
+                 "required": round(required, 1), "status": status, "pair": pair,
+                 "order_margin": round(margin, 2) if margin is not None else None,
+                 "gate_at": stamp()})
+    say("PRE-OPEN LEVERAGE %s %s lot=%s exness=%s mt5=%s used=%s required=%s src=%s ts=%s" % (
+        status, pair, vol,
+        ("%.1f" % live) if live is not None else "None",
+        ("%.1f" % acct_lev) if acct_lev else "None",
+        ("%.1f" % used) if used is not None else "None",
+        "%.0f" % required, src, _LEV["gate_at"]))
+    if status != "OK":
+        say("PRE-OPEN BLOCK %s lot=%s live=%s used=%s required=%.0f - NO order_send" % (
+            pair, vol, ("%.1f" % live) if live is not None else "None",
+            ("%.1f" % used) if used is not None else "None", required))
+        return False
+    return True
 
 
 def install_trade_gate(mt5):
-    """Every order passes through here: approval for the first trade, then a live leverage read."""
+    """Every order passes through here: approval for the first trade, then the live leverage gate."""
     real_send = mt5.order_send
     state = {"approved": not APPROVAL_REQUIRED}
 
     def gate(request):
+        if request.get("position"):
+            return real_send(request)
         if not state["approved"]:
             ap = read_json(APPROVAL, {})
             if ap.get("session_id") == SESSION_ID and ap.get("allow_first_trade") is True:
@@ -258,12 +352,8 @@ def install_trade_gate(mt5):
                 say("TRADE_BLOCKED first trade of session %s has no approval; request=%s" % (
                     SESSION_ID, {k: request.get(k) for k in ("symbol", "type", "volume")}))
                 return None
-        lev, lev_src, lev_margin = leverage_for_order(mt5, request)
-        say("GATE LEVERAGE %s vol=%s source=%s leverage=%s order_margin=%s free=%s used=%s at %s" % (
-            request.get("symbol"), request.get("volume"), lev_src, lev,
-            ("%.2f" % lev_margin) if lev_margin is not None else "None",
-            _LEV.get("margin_free"), _LEV.get("margin_used"), _LEV.get("at")))
-
+        if not preopen_leverage_check(mt5, request):
+            return None
         res = real_send(request)
         try:
             say("TRADE_SENT %s retcode=%s" % (request.get("symbol"), getattr(res, "retcode", "?")))
@@ -524,6 +614,7 @@ def main():
 
     apply_symbol_suffix(mt5, bot)
 
+    _GATE["bot"] = bot
     _BOT["name"] = getattr(bot, "BOT_NAME", None)
     say("BOT_LOADED name=%s md5=%s" % (_BOT["name"], _BOT["md5"]))
     write_status(mt5, {"session_started_at": stamp(started)}, force_push=True)
