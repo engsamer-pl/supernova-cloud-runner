@@ -1,17 +1,22 @@
 name: ntfy-daily
 on:
   schedule:
-    - cron: '59 21 * * *'
+    - cron: '50 * * * *'
   workflow_dispatch:
+
+permissions:
+  contents: write
 jobs:
   summary:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - name: Build and send the daily summary
         env:
           DASH_PUSH: ${{ secrets.DASH_PUSH }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FORCE_SEND: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: |
           python3 - <<'PY'
           import json, os, urllib.request, datetime
@@ -31,7 +36,27 @@ jobs:
 
           from zoneinfo import ZoneInfo
           now = datetime.datetime.now(ZoneInfo("Africa/Cairo"))
-          day = now.strftime("%d/%m")
+          force = os.environ.get("FORCE_SEND") == "1"
+          # fire only at 23:59 Cairo: the 23:50-23:59 window, plus the first 15 minutes of the
+          # next day so a delayed run still lands on the right Cairo day exactly once
+          if now.hour == 23 and now.minute >= 50:
+              dig_day = now.date()
+          elif now.hour == 0 and now.minute < 15:
+              dig_day = (now - datetime.timedelta(days=1)).date()
+          elif force:
+              dig_day = now.date()
+          else:
+              print("SKIP outside the 23:59 Cairo window: " + now.strftime("%Y-%m-%d %H:%M %Z"))
+              raise SystemExit(0)
+          marker = os.path.join("state", "ntfy_last_day.txt")
+          try:
+              last_sent = open(marker, encoding="utf-8").read().strip()
+          except Exception:
+              last_sent = ""
+          if last_sent == dig_day.isoformat() and not force:
+              print("SKIP already sent for " + dig_day.isoformat())
+              raise SystemExit(0)
+          day = dig_day.strftime("%d/%m")
           a = s.get("account") or {}
           dt = s.get("deals_today") or {}
           bot = s.get("bot") or {}
@@ -60,4 +85,22 @@ jobs:
           r = urllib.request.Request("https://ntfy.sh/" + topic, data=data,
                                      headers={"Title": "ملخص يومي", "Priority": "default", "Tags": "bar_chart"})
           print("NTFY", urllib.request.urlopen(r, timeout=30).status)
+          os.makedirs("state", exist_ok=True)
+          with open(marker, "w", encoding="utf-8") as f:
+              f.write(dig_day.isoformat() + "\n")
+          print("MARKED " + dig_day.isoformat())
           PY
+
+      - name: Commit the once-a-day marker
+        run: |
+          [ -f state/ntfy_last_day.txt ] || exit 0
+          git config user.name "supernova-cloud"
+          git config user.email "actions@users.noreply.github.com"
+          git add state/ntfy_last_day.txt
+          if git diff --cached --quiet; then
+            echo "marker unchanged"
+          else
+            git commit -m "ntfy marker $(date -u +%FT%TZ)"
+            git pull --rebase origin main
+            git push
+          fi
