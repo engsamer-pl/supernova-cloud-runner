@@ -58,12 +58,13 @@ jobs:
       - name: Fetch bot code (private, removed at end of job)
         shell: pwsh
         env:
-          BOT_SSH_KEY: ${{ secrets.BOT_SSH_KEY }}
+          BOT_KEY_B64: ${{ secrets.BOT_KEY_B64 }}
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not $env:BOT_SSH_KEY) { throw "BOT_SSH_KEY secret is missing" }
+          if (-not $env:BOT_KEY_B64) { throw "BOT_KEY_B64 secret is missing" }
           $kf = Join-Path $env:RUNNER_TEMP "botkey"
-          Set-Content -Path $kf -Value $env:BOT_SSH_KEY -NoNewline -Encoding ascii
+          [IO.File]::WriteAllBytes($kf, [Convert]::FromBase64String($env:BOT_KEY_B64))
+          Write-Host "KEY_BYTES $((Get-Item $kf).Length)"
           $kh = Join-Path $env:RUNNER_TEMP "known_hosts"
           $env:GIT_SSH_COMMAND = "ssh -i `"$kf`" -o StrictHostKeyChecking=no -o UserKnownHostsFile=`"$kh`""
           git clone --depth 1 git@github.com:engsamer-pl/supernova-bot.git (Join-Path $env:RUNNER_TEMP "botsrc")
