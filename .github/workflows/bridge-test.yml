@@ -42,6 +42,48 @@ jobs:
           '@ | Out-File -Encoding utf8 attach.py
           python attach.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
+  metaquotes-with-creds:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install python deps
+        run: python -m pip install --upgrade pip MetaTrader5
+      - name: Install MetaQuotes build
+        shell: pwsh
+        run: |
+          $url = "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\mq.exe"
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\mq.exe" -ArgumentList "/auto" -PassThru -Wait
+          Start-Sleep -Seconds 10
+          $exe = (Get-ChildItem "C:\Program Files" -Recurse -Filter terminal64.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          "MT5_PATH=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Attach with demo credentials
+        shell: pwsh
+        env:
+          MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
+          MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+          MT5_SERVER: ${{ secrets.MT5_SERVER }}
+        run: |
+          @'
+          import os, time, MetaTrader5 as mt5
+          p = os.environ["MT5_PATH"]
+          t0 = time.time()
+          ok = mt5.initialize(p, login=int(os.environ["MT5_LOGIN"]), password=os.environ["MT5_PASSWORD"],
+                              server=os.environ["MT5_SERVER"], timeout=120000)
+          print("MQCREDS_ATTACH ok=%s err=%s after=%.0fs" % (ok, mt5.last_error(), time.time()-t0), flush=True)
+          if ok:
+              ai = mt5.account_info()
+              print("MQCREDS_ACCOUNT login=%s server=%s balance=%s" % (ai.login, ai.server, ai.balance), flush=True)
+              t = mt5.symbol_info_tick("EURUSD")
+              print("MQCREDS_TICK", (t.bid, t.ask) if t else None, flush=True)
+              mt5.shutdown()
+          '@ | Out-File -Encoding utf8 attach2.py
+          python attach2.py 2>&1 | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
   metaquotes-build:
     runs-on: windows-latest
     timeout-minutes: 20
