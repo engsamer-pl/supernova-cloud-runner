@@ -418,6 +418,25 @@ def main():
     spec.loader.exec_module(bot)
 
     # keep the bot's own files inside the repo's state folder
+    if not os.path.exists(STATE_MAIN):
+        _legacy = os.path.join(STATE_DIR, "SuperNova80_state.json")
+        if os.path.exists(_legacy):
+            try:
+                import shutil
+                shutil.copyfile(_legacy, STATE_MAIN)
+                say("STATE MIGRATED from SuperNova80_state.json (%d bytes)" % os.path.getsize(STATE_MAIN))
+            except Exception as e:
+                say("STATE MIGRATION FAILED %s" % e)
+    if not os.path.exists(BURST_STATE):
+        _legacyb = os.path.join(STATE_DIR, "SuperNova80_burst.json")
+        if os.path.exists(_legacyb):
+            try:
+                import shutil
+                shutil.copyfile(_legacyb, BURST_STATE)
+                say("BURST STATE MIGRATED from SuperNova80_burst.json")
+            except Exception as e:
+                say("BURST STATE MIGRATION FAILED %s" % e)
+
     bot.STATE_FILE = STATE_MAIN
     bot.STATE_BAK = STATE_BAK
     bot.BURST_STATE_FILE = BURST_STATE
